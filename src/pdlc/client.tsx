@@ -23,10 +23,11 @@ type Account = z.infer<typeof accountShape>;
 type Projects = z.infer<typeof projectShape>["projects"];
 const resultShape = z.object({ records: z.array(z.object({
   comment_id: z.string(), task_key: z.string(), stage: z.string(), next_stage: z.string().nullable(), role: z.string(), outcome: z.string(),
-  accepted_at: z.string(), relevance: z.number().nullable(),
+  accepted_at: z.string(), relevance: z.number().nullable(), matches: z.array(z.string()),
   note: z.object({ kind: z.enum(["observation", "hypothesis", "confirmed_decision"]), summary: z.string(), conditions: z.string(), component: z.string() }),
 })) });
 type Results = z.infer<typeof resultShape>["records"];
+const fields: Record<string, string> = { summary: "вывод", conditions: "условия", component: "компонент", stage: "стадия", outcome: "результат" };
 const kinds = { observation: "Наблюдение", hypothesis: "Гипотеза", confirmed_decision: "Подтверждённое решение" };
 
 
@@ -160,6 +161,7 @@ function App() {
                 <div className="experience-meta"><span>{kinds[record.note.kind]}</span><span>{record.stage}{record.next_stage && record.next_stage !== record.stage ? " → " + record.next_stage : ""} · {record.role}</span><time dateTime={record.accepted_at}>{new Date(record.accepted_at).toLocaleDateString("ru-RU")}</time></div>
                 <h3 className="font-medium">{record.note.summary}</h3>
                 <p className="text-text-muted mt-2">{record.note.conditions}</p>
+                {record.relevance !== null && <p className="text-xs text-text-muted mt-2">Совпадение по {record.matches.length ? record.matches.map(field => fields[field] ?? field).join(", ") : "содержанию результата"}</p>}
                 <div className="experience-meta mt-3"><span>{record.note.component}</span><a href={"/tracker/issues/" + encodeURIComponent(record.task_key) + "#comment-" + encodeURIComponent(record.comment_id)}>Источник {record.task_key}</a></div>
               </li>)}</ul>}
           </section>}

@@ -67,11 +67,18 @@ function version(value: string) {
 export function rankExperience(records: Experience[], request: ExperienceRequest) {
   const eligible = request.historyTask ? records.filter(record => record.task_id === request.historyTask) : records;
   if (!request.query.trim()) return eligible.sort((a, b) => version(b.accepted_at).localeCompare(version(a.accepted_at)) || a.comment_id.localeCompare(b.comment_id))
-    .slice(0, request.limit).map(record => ({ ...record, relevance: null }));
+    .slice(0, request.limit).map(record => ({ ...record, relevance: null, matches: [] as string[] }));
   const byId = new Map(eligible.map(record => [record.comment_id, record]));
   const index = new EvidenceIndex(eligible.map(record => ({ id: record.comment_id,
     content: [record.note.summary, record.note.conditions, record.note.component, record.stage, record.next_stage ?? "", record.outcome].join("\n") })));
-  return index.search(request.query, request.limit).map(result => ({ ...byId.get(result.id)!, relevance: result.score }));
+  const terms = request.query.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return index.search(request.query, request.limit).map(result => {
+    const record = byId.get(result.id)!;
+    const fields = { summary: record.note.summary, conditions: record.note.conditions, component: record.note.component,
+      stage: record.stage + " " + (record.next_stage ?? ""), outcome: record.outcome };
+    const matches = Object.entries(fields).filter(([, value]) => terms.some(term => value.toLocaleLowerCase().includes(term))).map(([key]) => key);
+    return { ...record, relevance: result.score, matches };
+  });
 }
 
 export const experienceFunction = "mem::pdlc-experience";
@@ -113,13 +120,15 @@ export function registerExperience(sdk: IIIClient, kv: StateKV) {
 
 export async function lookupExperience(config: PdlcConfig, sdk: Pick<IIIClient, "trigger">, token: string, input: ExperienceRequest) {
   const corpus = await readAuthorizedExperience(config, token, input.project, input.task);
-  return sdk.trigger({ function_id: experienceFunction, payload: { corpus, request: input } });
+  const result = await sdk.trigger({ function_id: experienceFunction, payload: { corpus, request: input } });
+  const response = z.strictObject({ records: z.array(experience.extend({ relevance: z.number().nullable(), matches: z.array(z.string()) })).max(30) }).parse(result);
+  return { tracker_instance_id: corpus.instance, project_id: corpus.project, records: response.records };
 }
 
 const directoryPage = z.strictObject({ contract_version: z.literal(1), tracker_instance_id: z.string().min(1),
   projects: z.array(z.object({ id: z.uuid(), key: z.string(), name: z.string() })).max(100), next_cursor: z.uuid().nullable() });
-async function sourceProjects(config: PdlcConfig, token: string) {
-  const projects = new Set<string>();
+export async function readProjectDirectory(config: PdlcConfig, token: string) {
+  const projects = new Map<string, z.infer<typeof directoryPage>["projects"][number]>();
   let after: string | null = null;
   let instance: string | null = null;
   const started = Date.now();
@@ -135,12 +144,12 @@ async function sourceProjects(config: PdlcConfig, token: string) {
     instance = page.tracker_instance_id;
     for (const project of page.projects) {
       if (projects.has(project.id)) throw new Error("Duplicate project directory entry");
-      projects.add(project.id);
+      projects.set(project.id, project);
     }
     after = page.next_cursor;
     if (Date.now() - started > 20000) throw new Error("Project directory unavailable");
   } while (after);
-  return [...projects];
+  return [...projects.values()];
 }
 
 /** The owner ledger is durable before polling. A failed scan never removes a record
@@ -152,7 +161,7 @@ export function startExperienceSync(config: PdlcConfig, sdk: Pick<IIIClient, "tr
   let timer: ReturnType<typeof setTimeout> | null = null;
   const scan = async () => {
     let projects: string[];
-    try { projects = await sourceProjects(config, token); }
+    try { projects = (await readProjectDirectory(config, token)).map(project => project.id); }
     catch {
       console.warn("[agentmemory] PDLC project directory unavailable; retry scheduled");
       if (!stopped) timer = setTimeout(() => { void scan(); }, 60000);

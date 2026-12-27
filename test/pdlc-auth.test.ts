@@ -84,7 +84,7 @@ beforeEach(async () => {
     if (path === "/auth/v2/account/presentation") return respond(200, { id: subject, avatar_png: null });
     if (path === "/api/v1/runtime/services") return respond(200, { services: [{ key: client }, { key: "task-tracker" }, { key: "admin" }] });
     if (path === "/api/v1/runtime/branding") return respond(200, { branding: { product_short_name: "PDLC", design: { version: 1 } } });
-    if (path === "/api/v1/projects") return respond(200, { projects: [{ id: projectId, key: "MARKET", name: "Marketplace" }] });
+    if (path === "/api/v1/sdlc/project-directory") return respond(200, { contract_version: 1, tracker_instance_id: "fixture", projects: [{ id: projectId, key: "MARKET", name: "Marketplace" }], next_cursor: null });
     if (path.endsWith("/sdlc/experience")) {
       const task = new URL(req.url!, issuer).searchParams.get("assignment_task");
       if (path !== `/api/v1/projects/${projectId}/sdlc/experience` ||
@@ -228,7 +228,7 @@ describe("PDLC Central Auth viewer", () => {
     const body = { project: projectId, task: assignmentTask, query: "retry" };
     const read = await fetch(rest, { method: "POST", headers, body: JSON.stringify(body) });
     expect(read.status).toBe(200);
-    expect(await read.json()).toEqual({ records: [] });
+    expect(await read.json()).toEqual({ tracker_instance_id: "fixture", project_id: projectId, records: [] });
     expect((await fetch(rest, { method: "POST", headers, body: JSON.stringify({ ...body, task: projectId }) })).status).toBe(403);
     const mcp = browser + "/memory/mcp";
     const rpc = (method: string, params = {}) => fetch(mcp, { method: "POST", headers,
@@ -237,7 +237,7 @@ describe("PDLC Central Auth viewer", () => {
     expect(tools.result.tools.map((tool: {name: string}) => tool.name)).toEqual(["project_experience_search"]);
     const search = await (await rpc("tools/call", { name: "project_experience_search", arguments: body })).json();
     expect(search.result.isError).toBe(false);
-    expect(JSON.parse(search.result.content[0].text)).toEqual({ records: [] });
+    expect(JSON.parse(search.result.content[0].text)).toEqual({ tracker_instance_id: "fixture", project_id: projectId, records: [] });
     const hidden = await (await rpc("tools/call", { name: "project_experience_search", arguments: { ...body, task: projectId } })).json();
     expect(hidden.result.isError).toBe(true);
     agentAllowed = false;

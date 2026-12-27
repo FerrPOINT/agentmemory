@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { IIIClient } from "iii-sdk";
 import { requireService, requireCurrent } from "./service-auth.js";
 import { readJsonBody } from "./request.js";
-import { experienceRequest, lookupExperience } from "./experience.js";
+import { experienceRequest, lookupExperience, readProjectDirectory } from "./experience.js";
 import { handlePdlcMcp } from "./mcp.js";
 import { skillFunction, skillRevision, validatePackage } from "./skill-package.js";
 import { permitsApplication } from "@pdlc/ui/application-access";
@@ -14,7 +14,6 @@ import { AdmissionError, readOwnerJson } from "./auth.js";
 import { authFailure, beginLogin, completeLogin, logout, privateHeaders, redirect, requireAdmission } from "./session.js";
 
 const catalogShape = z.object({ services: z.array(z.looseObject({ key: z.string().min(1) })) });
-const projectShape = z.object({ projects: z.array(z.object({ id: z.uuid(), key: z.string(), name: z.string() })) });
 
 function json(res: ServerResponse, data: unknown, status = 200) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(data));
@@ -159,12 +158,9 @@ export function createPdlcViewerHandler(config: PdlcConfig, restPort: number, se
         return json(res, reply.body);
       }
       if (method === "GET" && path === root + "api/pdlc/projects") {
-        const reply = await readOwnerJson(config.trackerOrigin, "/api/v1/projects", {
-          headers: { Authorization: "Bearer " + admission.accessToken, Accept: "application/json" },
-        }, 256_000);
-        const projects = projectShape.parse(reply.body);
+        const projects = await readProjectDirectory(config, admission.accessToken);
         if (!permitsApplication(admission.access, [applicationKey])) throw new AdmissionError(403, "Admission expired");
-        return json(res, projects);
+        return json(res, { projects });
       }
       return json(res, { error: "Not found" }, 404);
     } catch (error) {
