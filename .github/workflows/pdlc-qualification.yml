@@ -47,6 +47,7 @@ jobs:
             --user 1000:1000 --read-only --tmpfs /tmp:rw,size=256m --cap-drop ALL \
             --memory 1536m --cpus 1.5 \
             --volume agentmemory-pdlc-qualification-data:/data \
+            --mount "type=bind,source=$PWD/scripts/release-gate/pdlc-runtime-smoke.mjs,target=/opt/agentmemory/pdlc-runtime-smoke.mjs,readonly" \
             --env PDLC_MODE=1 --env PDLC_AUTH_ISSUER=https://pdlc.test \
             --env PDLC_PUBLIC_ORIGIN=https://pdlc.test \
             --env PDLC_AUTH_INTERNAL_ORIGIN=http://127.0.0.1:3771 \
@@ -70,16 +71,15 @@ jobs:
           probe
           docker exec agentmemory-pdlc-qualification node -e 'fetch("http://127.0.0.1:3113/memory/api/pdlc/experience",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project:"b830a9de-5c53-4d3c-99b7-b733fa462ac7"})}).then(r=>process.exit(r.status===403||r.status===401?0:1)).catch(()=>process.exit(1))'
           start_owner() {
-            docker cp scripts/release-gate/pdlc-runtime-smoke.mjs agentmemory-pdlc-qualification:/tmp/pdlc-runtime-smoke.mjs
-            docker exec -d agentmemory-pdlc-qualification node /tmp/pdlc-runtime-smoke.mjs owner
+            docker exec -d agentmemory-pdlc-qualification node /opt/agentmemory/pdlc-runtime-smoke.mjs owner
           }
           start_owner
-          docker exec agentmemory-pdlc-qualification node /tmp/pdlc-runtime-smoke.mjs publish
+          docker exec agentmemory-pdlc-qualification node /opt/agentmemory/pdlc-runtime-smoke.mjs publish
           test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' agentmemory-pdlc-qualification)" = "$(git rev-parse HEAD)"
           docker restart agentmemory-pdlc-qualification
           probe
           start_owner
-          docker exec agentmemory-pdlc-qualification node /tmp/pdlc-runtime-smoke.mjs read
+          docker exec agentmemory-pdlc-qualification node /opt/agentmemory/pdlc-runtime-smoke.mjs read
       - name: Runtime diagnostics and fixture cleanup
         if: always()
         run: |
