@@ -106,7 +106,7 @@ const compose = parseDocument(input);
 if (compose.errors.length) throw compose.errors[0];
 const pdlcFields = ["PDLC_AUTH_ISSUER", "PDLC_AUTH_INTERNAL_ORIGIN", "PDLC_PUBLIC_ORIGIN",
   "PDLC_ADMIN_INTERNAL_ORIGIN", "PDLC_TRACKER_INTERNAL_ORIGIN", "PDLC_OIDC_CLIENT_ID",
-  "PDLC_SESSION_KEY", "PDLC_BASE_PATH"];
+  "PDLC_SESSION_KEY", "PDLC_BASE_PATH", "PDLC_SKILLS_SUBJECT", "PDLC_SKILLS_REVISION", "PDLC_EXPERIENCE_SYNC_TOKEN", "PDLC_EXPERIENCE_SINCE"];
 if (process.env.PDLC_MODE || pdlcFields.some(key => process.env[key])) {
   if (process.env.PDLC_MODE !== "1") throw new Error("PDLC_MODE=1 is required for PDLC configuration");
   compose.setIn(["containers", "http", "config_override", "host"], "127.0.0.1");
@@ -125,6 +125,17 @@ if (process.env.AGENTMEMORY_STATE_BACKEND === "redis") {
 fs.writeFileSync(target, compose.toString({ lineWidth: 0 }), { mode: 0o600 });
 NODE
 chown node:node "$DATA_DIR/config/iii-observability.yaml" "$WORKER_COMPOSE_FILE"
+
+# Platform pods do not have registry egress. Restore the image's pinned worker
+# cache and lock before starting; the frozen build checks integrity offline.
+if [ "${PDLC_MODE:-}" = 1 ]; then
+  mkdir -p "$III_COMPOSE_STATE_DIR/packages"
+  cp -a /opt/agentmemory/compose-cache/packages/. "$III_COMPOSE_STATE_DIR/packages/"
+  cp /opt/agentmemory/worker-compose.lock "${WORKER_COMPOSE_FILE%.yaml}.lock"
+  chown -R node:node "$III_COMPOSE_STATE_DIR/packages"
+  chown node:node "${WORKER_COMPOSE_FILE%.yaml}.lock"
+  gosu node:node /usr/local/bin/iii compose build --frozen --file "$WORKER_COMPOSE_FILE"
+fi
 
 # Compose owns the 0.25.1 engine and supervises state, http, and agentmemory.
 exec gosu node:node /usr/local/bin/iii compose \

@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderViewerDocument } from "./document.js";
+import type { IIIClient } from "iii-sdk";
 import { pdlcConfig } from "../pdlc/config.js";
 import { createPdlcViewerHandler } from "../pdlc/server.js";
 import {
@@ -227,7 +228,7 @@ export function startViewerServer(
   const resolvedRestPort = restPort ?? port - 2;
   const requestedPort = port;
   const platform = pdlcConfig();
-  const platformHandler = platform ? createPdlcViewerHandler(platform, resolvedRestPort, secret) : null;
+  const platformHandler = platform ? createPdlcViewerHandler(platform, resolvedRestPort, secret, _sdk as IIIClient | undefined) : null;
   const host = resolveViewerHost();
   let inboundSecret: string | null = null;
 

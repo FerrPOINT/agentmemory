@@ -13,6 +13,10 @@ let upstream: Server, viewer: Server;
 let issuer: string, browser: string;
 let challenge: string, nonce: string, state: string;
 let admitted: boolean;
+let serviceAllowed: boolean;
+let agentAllowed: boolean;
+const assignmentTask = "ebf62982-7fd6-40ff-96fd-53f1ecf5f588";
+let sdkCalls: number;
 let tokenCalls: number, privateCalls: number;
 
 function addresses(server: Server) {
@@ -28,6 +32,9 @@ function setCookie(response: Response, prefix: string) {
 
 beforeEach(async () => {
   admitted = true;
+  serviceAllowed = true;
+  agentAllowed = true;
+  sdkCalls = 0;
   tokenCalls = 0;
   privateCalls = 0;
   const { privateKey, publicKey } = await generateKeyPair("ES256");
@@ -54,6 +61,16 @@ beforeEach(async () => {
         .setIssuer(issuer).setAudience(client).setSubject(subject).setIssuedAt().setExpirationTime("5m").sign(privateKey);
       return respond(200, { access_token: access, id_token: id });
     }
+    if (path === "/auth/tokens/introspect") {
+      const token = req.headers.authorization;
+      if (token === "Bearer pdlc_pat_agent" && agentAllowed) return respond(200, {
+        sub: subject, subject_kind: "agent", subject_role: "service_account", scopes: ["task-tracker:read", "task-tracker:write"],
+        observed_at: new Date().toISOString(), expires_at: new Date(Date.now() + 60000).toISOString(),
+      });
+      if (!serviceAllowed || token !== "Bearer pdlc_pat_publisher") return respond(401, {});
+      return respond(200, { sub: subject, subject_kind: "service", scopes: ["agentmemory:read", "agentmemory:write"],
+        observed_at: new Date().toISOString(), expires_at: null });
+    }
     if (path === "/auth/me") {
       if (!req.headers.authorization?.startsWith("Bearer ")) return respond(401, {});
       return respond(200, { id: subject, email: "tester@example.test", display_name: "Tester",
@@ -68,6 +85,15 @@ beforeEach(async () => {
     if (path === "/api/v1/runtime/services") return respond(200, { services: [{ key: client }, { key: "task-tracker" }, { key: "admin" }] });
     if (path === "/api/v1/runtime/branding") return respond(200, { branding: { product_short_name: "PDLC", design: { version: 1 } } });
     if (path === "/api/v1/projects") return respond(200, { projects: [{ id: projectId, key: "MARKET", name: "Marketplace" }] });
+    if (path.endsWith("/sdlc/experience")) {
+      const task = new URL(req.url!, issuer).searchParams.get("assignment_task");
+      if (path !== `/api/v1/projects/${projectId}/sdlc/experience` ||
+          (req.headers.authorization === "Bearer pdlc_pat_agent" ? task !== assignmentTask : task !== null || !admitted)) {
+        return respond(403, {});
+      }
+      return respond(200, { tracker_instance_id: "fixture", project_id: projectId, records: [], next_after: null });
+    }
+
     if (path === "/agentmemory/health") return respond(200, { status: "healthy" });
     privateCalls++;
     return respond(200, { secret: "global memory must not be forwarded" });
@@ -85,7 +111,14 @@ beforeEach(async () => {
   vi.stubEnv("PDLC_SESSION_KEY", randomBytes(32).toString("base64url"));
   vi.stubEnv("PDLC_BASE_PATH", "/memory");
   vi.stubEnv("AGENTMEMORY_VIEWER_HOST", "127.0.0.1");
-  viewer = startViewerServer(0, null, null, "internal daemon secret", addresses(upstream).port);
+  vi.stubEnv("PDLC_SKILLS_SUBJECT", subject);
+  vi.stubEnv("PDLC_SKILLS_REVISION", "a".repeat(40));
+  const sdk = { trigger: async ({ payload, function_id }: { payload: { op: string }; function_id: string }) => {
+    sdkCalls++;
+    if (function_id === "mem::pdlc-experience") return { records: [] };
+    return payload.op === "read" ? { status: 200, package: { revision: "a".repeat(40) } } : { status: 201 };
+  } };
+  viewer = startViewerServer(0, null, sdk, "internal daemon secret", addresses(upstream).port);
   await once(viewer, "listening");
   browser = addresses(viewer).origin;
 });
@@ -171,6 +204,44 @@ describe("PDLC Central Auth viewer", () => {
     expect(out.status).toBe(303);
     expect(out.headers.get("location")).toBe(issuer + "/oidc/logout?client_id=agentmemory");
     expect(out.headers.getSetCookie().filter(c => c.includes("Max-Age=0"))).toHaveLength(2);
+  });
+
+  it("admits only the current explicitly bound skill publisher PAT", async () => {
+    const path = browser + "/memory/api/pdlc/skill-packages/" + "a".repeat(40);
+    expect((await fetch(path)).status).toBe(401);
+    expect((await fetch(path, { headers: { Cookie: await login() } })).status).toBe(401);
+    expect((await fetch(path, { headers: { Authorization: "Bearer internal daemon secret" } })).status).toBe(401);
+    const headers = { Authorization: "Bearer pdlc_pat_publisher" };
+    expect((await fetch(path, { headers })).status).toBe(200);
+    expect(sdkCalls).toBe(1);
+    const invalid = await fetch(path, { method: "PUT", headers: { ...headers, "Content-Type": "application/json" }, body: "{}" });
+    expect(invalid.status).toBe(422);
+    expect(sdkCalls).toBe(1);
+    serviceAllowed = false;
+    expect((await fetch(path, { headers })).status).toBe(401);
+    expect(sdkCalls).toBe(1);
+  });
+
+  it("uses the same current Tracker assignment for REST and MCP and never exposes upstream tools", async () => {
+    const headers = { Authorization: "Bearer pdlc_pat_agent", "Content-Type": "application/json" };
+    const rest = browser + "/memory/api/pdlc/experience";
+    const body = { project: projectId, task: assignmentTask, query: "retry" };
+    const read = await fetch(rest, { method: "POST", headers, body: JSON.stringify(body) });
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({ records: [] });
+    expect((await fetch(rest, { method: "POST", headers, body: JSON.stringify({ ...body, task: projectId }) })).status).toBe(403);
+    const mcp = browser + "/memory/mcp";
+    const rpc = (method: string, params = {}) => fetch(mcp, { method: "POST", headers,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    const tools = await (await rpc("tools/list")).json();
+    expect(tools.result.tools.map((tool: {name: string}) => tool.name)).toEqual(["project_experience_search"]);
+    const search = await (await rpc("tools/call", { name: "project_experience_search", arguments: body })).json();
+    expect(search.result.isError).toBe(false);
+    expect(JSON.parse(search.result.content[0].text)).toEqual({ records: [] });
+    const hidden = await (await rpc("tools/call", { name: "project_experience_search", arguments: { ...body, task: projectId } })).json();
+    expect(hidden.result.isError).toBe(true);
+    agentAllowed = false;
+    expect((await rpc("tools/list")).status).toBe(401);
   });
 
   it("rejects an incomplete PDLC configuration instead of falling back to the personal viewer", () => {

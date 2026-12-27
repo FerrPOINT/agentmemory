@@ -21,6 +21,14 @@ const accountShape = z.object({ id: z.string(), name: z.string(), email: z.strin
 const projectShape = z.object({ projects: z.array(z.object({ id: z.string(), key: z.string(), name: z.string() })) });
 type Account = z.infer<typeof accountShape>;
 type Projects = z.infer<typeof projectShape>["projects"];
+const resultShape = z.object({ records: z.array(z.object({
+  comment_id: z.string(), task_key: z.string(), stage: z.string(), role: z.string(), outcome: z.string(),
+  accepted_at: z.string(), relevance: z.number().nullable(),
+  note: z.object({ kind: z.enum(["observation", "hypothesis", "confirmed_decision"]), summary: z.string(), conditions: z.string(), component: z.string() }),
+})) });
+type Results = z.infer<typeof resultShape>["records"];
+const kinds = { observation: "Наблюдение", hypothesis: "Гипотеза", confirmed_decision: "Подтверждённое решение" };
+
 
 async function owner(path: string, signal?: AbortSignal): Promise<unknown> {
   const response = await fetch(basePath + "/api/pdlc/" + path, { cache: "no-store", signal });
@@ -60,6 +68,44 @@ function App() {
   const [account, setAccount] = useState<Account | null>(null);
   const [projects, setProjects] = useState<Projects | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const params = new URLSearchParams(location.search);
+  const [selected, setSelected] = useState<string>(params.get("project") ?? "");
+  const [historyTask, setHistoryTask] = useState<string | undefined>(() => {
+    const result = z.uuid().safeParse(params.get("task"));
+    return result.success ? result.data : undefined;
+  });
+  const [searchText, setSearchText] = useState("");
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Results | null>(null);
+  const [searchError, setSearchError] = useState(false);
+  const project = projects?.find(item => item.id === selected || (!selected && item.key === params.get("project_key")));
+  const selectedProjectId = project?.id;
+
+  useEffect(() => {
+    setResults(null);
+    setSearchError(false);
+    if (!project || !account) return;
+    let controller: AbortController | null = null;
+    const load = () => {
+      if (controller || document.visibilityState !== "visible") return;
+      const current = new AbortController();
+      controller = current;
+      void fetch(basePath + "/api/pdlc/experience", {
+        method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: project.id, query, historyTask, limit: 20 }),
+        signal: AbortSignal.any([current.signal, AbortSignal.timeout(25000)]),
+      }).then(async response => {
+        if (!response.ok) throw new Error("Experience unavailable");
+        return resultShape.parse(await response.json()).records;
+      }).then(rows => { if (!current.signal.aborted) { setResults(rows); setSearchError(false); } })
+        .catch(() => { if (!current.signal.aborted) { setResults(null); setSearchError(true); } })
+        .finally(() => { if (controller === current) controller = null; });
+    };
+    load();
+    const timer = window.setInterval(load, 30000);
+    document.addEventListener("visibilitychange", load);
+    return () => { controller?.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", load); };
+  }, [selectedProjectId, account?.id, query, historyTask]);
   useEffect(() => {
     let current: AbortController | null = null;
     const load = () => {
@@ -97,7 +143,27 @@ function App() {
       {error ? <p role="alert" className="text-danger mt-3">{error}</p> : projects === null
         ? <p role="status" className="text-text-muted mt-3">Загрузка проектов…</p>
         : projects.length === 0 ? <p className="text-text-muted mt-3">Нет доступных проектов.</p>
-        : <ul className="project-list">{projects.map(project => <li key={project.id}><span className="project-key">{project.key}</span><span>{project.name}</span></li>)}</ul>}
+        : <div className="pdlc-layout">
+          <ul className="project-list">{projects.map(item => <li key={item.id}><button type="button" aria-pressed={selectedProjectId === item.id}
+            onClick={() => { setSelected(item.id); setHistoryTask(undefined); setResults(null); setSearchError(false); }}><span className="project-key">{item.key}</span><span>{item.name}</span></button></li>)}</ul>
+          {project && account && <section className="experience-panel">
+            <h2 className="text-lg font-medium">Опыт проекта · {project.name}{historyTask ? " · задача" : ""}</h2>
+            <form className="experience-search" onSubmit={event => { event.preventDefault(); setQuery(searchText.trim()); }}>
+              <input aria-label="Поиск опыта" placeholder="Решение, ошибка или компонент" value={searchText} onChange={event => setSearchText(event.target.value)} maxLength={512} />
+              <Button type="submit">Найти</Button>
+              <Button type="button" variant="outline" onClick={() => { setSearchText(""); setQuery(""); setHistoryTask(undefined); }}>История</Button>
+            </form>
+            {searchError ? <p role="alert" className="text-danger">Не удалось получить подтверждённый опыт проекта.</p> : results === null
+              ? <p role="status" className="text-text-muted">Загрузка опыта…</p> : results.length === 0
+              ? <p className="text-text-muted">Нет подходящих записей.</p>
+              : <ul className="experience-list">{results.map(record => <li key={record.comment_id}>
+                <div className="experience-meta"><span>{kinds[record.note.kind]}</span><span>{record.stage} · {record.role}</span><time dateTime={record.accepted_at}>{new Date(record.accepted_at).toLocaleDateString("ru-RU")}</time></div>
+                <h3 className="font-medium">{record.note.summary}</h3>
+                <p className="text-text-muted mt-2">{record.note.conditions}</p>
+                <div className="experience-meta mt-3"><span>{record.note.component}</span><a href={"/tracker/issues/" + encodeURIComponent(record.task_key) + "#comment-" + encodeURIComponent(record.comment_id)}>Источник {record.task_key}</a></div>
+              </li>)}</ul>}
+          </section>}
+        </div>}
     </main>
   </>;
 }

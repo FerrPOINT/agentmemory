@@ -6,6 +6,17 @@ html, body { min-height: 100%; }
 body { margin: 0; font-family: var(--base-font-sans), system-ui, sans-serif; background: var(--color-background); color: var(--color-text-primary); }
 .pdlc-main { max-width: 72rem; margin: auto; padding: 2rem 1.5rem; }
 .project-list { list-style: none; margin: 1rem 0 0; padding: 0; border: 1px solid var(--color-border); border-radius: var(--base-radius-card); }
-.project-list li { display: flex; align-items: center; gap: 1rem; padding: 1rem; }
+.project-list li button { display: flex; align-items: center; gap: 1rem; text-align: left; width: 100%; padding: 1rem; }
+.project-list li button[aria-pressed=true] { background: var(--color-surface-hover); }
 .project-list li + li { border-top: 1px solid var(--color-border); }
 .project-key { color: var(--color-text-muted); min-width: 8rem; font-size: .875rem; }
+
+.pdlc-layout { display: grid; grid-template-columns: minmax(15rem, 23rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.experience-panel { min-width: 0; margin-top: 1rem; }
+.experience-search { display: flex; gap: .5rem; margin: 1rem 0; }
+.experience-search input { flex: 1; min-width: 0; border: 1px solid var(--color-border); border-radius: var(--base-radius-card); padding: .5rem .75rem; background: var(--color-background); }
+.experience-list { display: grid; gap: .75rem; padding: 0; list-style: none; }
+.experience-list li { border: 1px solid var(--color-border); border-radius: var(--base-radius-card); padding: 1rem; overflow-wrap: anywhere; }
+.experience-meta { display: flex; justify-content: space-between; gap: .75rem; flex-wrap: wrap; font-size: .875rem; color: var(--color-text-muted); margin-bottom: .5rem; }
+.experience-meta a { text-decoration: underline; }
+@media (max-width: 48rem) { .pdlc-layout { grid-template-columns: 1fr; } }

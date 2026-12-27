@@ -20,6 +20,8 @@ FROM node:24-slim
 ARG III_VERSION
 ARG STATE_VERSION
 ARG HTTP_VERSION
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates gosu tini \
@@ -40,6 +42,10 @@ COPY --from=agent-build --chown=node:node /opt/agentmemory/dist ./dist
 COPY --chown=node:node --chmod=644 deploy/runtime/agentmemory.worker.yaml /opt/agentmemory/iii.worker.yaml
 COPY --chown=node:node --chmod=644 deploy/runtime/worker-compose.yaml /opt/agentmemory/worker-compose.yaml
 COPY --chmod=0755 deploy/runtime/entrypoint.sh /usr/local/bin/agentmemory-entrypoint
+# Resolve and verify both pinned worker artifacts during image creation.
+RUN III_COMPOSE_STATE_DIR=/opt/agentmemory/compose-cache STATE_VERSION="${STATE_VERSION}" HTTP_VERSION="${HTTP_VERSION}" \
+    iii compose build --file /opt/agentmemory/worker-compose.yaml \
+ && chown -R node:node /opt/agentmemory/compose-cache /opt/agentmemory/worker-compose.lock
 
 ENV III_VERSION=${III_VERSION} \
     STATE_VERSION=${STATE_VERSION} \

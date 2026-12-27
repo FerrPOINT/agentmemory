@@ -2,6 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import type { IIIClient } from "iii-sdk";
+import { requireService, requireCurrent } from "./service-auth.js";
+import { readJsonBody } from "./request.js";
+import { experienceRequest, lookupExperience } from "./experience.js";
+import { handlePdlcMcp } from "./mcp.js";
+import { skillFunction, skillRevision, validatePackage } from "./skill-package.js";
 import { permitsApplication } from "@pdlc/ui/application-access";
 import { applicationKey, type PdlcConfig } from "./config.js";
 import { AdmissionError, readOwnerJson } from "./auth.js";
@@ -34,7 +40,7 @@ async function asset(name: "pdlc.js" | "pdlc.css") {
 
 /** Platform mode owns every external viewer route. Never forward a browser session to the
  * privileged personal REST API. Only explicit PDLC routes can read or mutate project data. */
-export function createPdlcViewerHandler(config: PdlcConfig, restPort: number, secret?: string) {
+export function createPdlcViewerHandler(config: PdlcConfig, restPort: number, secret?: string, sdk?: Pick<IIIClient, "trigger">) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     privateHeaders(res);
     try {
@@ -47,7 +53,7 @@ export function createPdlcViewerHandler(config: PdlcConfig, restPort: number, se
       const root = config.basePath + "/";
       const method = req.method ?? "GET";
       if (method === "GET" && path === config.basePath) return redirect(res, root);
-      if (method === "GET" && path === root + "health") {
+      if (method === "GET" && path === "/health") {
         const response = await fetch(`http://127.0.0.1:${restPort}/agentmemory/health`, {
           headers: secret ? { Authorization: "Bearer " + secret } : {},
           redirect: "error", signal: AbortSignal.timeout(3000),
@@ -83,6 +89,50 @@ export function createPdlcViewerHandler(config: PdlcConfig, restPort: number, se
         return html(res, shell(config));
       }
 
+      const skillPrefix = root + "api/pdlc/skill-packages/";
+      if (path.startsWith(skillPrefix) && (method === "PUT" || method === "GET")) {
+        const revision = skillRevision.safeParse(path.slice(skillPrefix.length));
+        if (!revision.success) return json(res, { error: "Invalid package revision" }, 400);
+        if (!config.skillsSubject || !sdk) return json(res, { error: "Skill publication unavailable" }, 503);
+        const actor = await requireService(config, req, method === "PUT" ? "agentmemory:write" : "agentmemory:read", config.skillsSubject);
+        if (actor.kind !== "service") throw new AdmissionError(403, "Publisher service required");
+        let operation: unknown = { op: "read", revision: revision.data };
+        if (method === "PUT") {
+          if (revision.data !== config.skillsRevision) return json(res, { error: "Release not selected" }, 409);
+          const value = await readJsonBody(req);
+          let verified;
+          try { verified = validatePackage(value); }
+          catch { return json(res, { error: "Invalid skill package" }, 422); }
+          if (verified.package.revision !== revision.data) return json(res, { error: "Revision mismatch" }, 409);
+          operation = { op: "publish", value: verified.package };
+        }
+        requireCurrent(actor.deadline);
+        const result = await sdk.trigger({ function_id: skillFunction, payload: operation }) as { status: number; package?: unknown };
+        requireCurrent(actor.deadline);
+        if (![200, 201, 404, 409].includes(result.status)) throw new AdmissionError(503, "Skill package unavailable");
+        return json(res, result, result.status);
+      }
+      if (method === "POST" && path === root + "mcp") {
+        if (!sdk) throw new AdmissionError(503, "Project experience unavailable");
+        return await handlePdlcMcp(config, sdk, req, res);
+      }
+      if (method === "POST" && path === root + "api/pdlc/experience") {
+        if (!sdk) throw new AdmissionError(503, "Project experience unavailable");
+        const input = experienceRequest.safeParse(await readJsonBody(req, 8192));
+        if (!input.success) return json(res, { error: "Invalid experience request" }, 400);
+        if (req.headers.authorization) {
+          const actor = await requireService(config, req, "task-tracker:read");
+          if (actor.kind !== "agent" || !input.data.task) throw new AdmissionError(403, "Current assignment required");
+          const result = await lookupExperience(config, sdk, actor.token, input.data);
+          requireCurrent(actor.deadline);
+          return json(res, result);
+        }
+        if (req.headers.origin !== config.publicOrigin || input.data.task) throw new AdmissionError(403, "Invalid browser experience request");
+        const admission = await requireAdmission(config, req);
+        const result = await lookupExperience(config, sdk, admission.accessToken, input.data);
+        if (!permitsApplication(admission.access, [applicationKey])) throw new AdmissionError(403, "Admission expired");
+        return json(res, result);
+      }
       const admission = await requireAdmission(config, req);
       if (method === "GET" && (path === root + "assets/pdlc.js" || path === root + "assets/pdlc.css")) {
         const name = path.endsWith(".js") ? "pdlc.js" : "pdlc.css";

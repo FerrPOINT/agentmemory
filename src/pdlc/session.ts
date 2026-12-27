@@ -57,9 +57,10 @@ export function redirect(res: ServerResponse, target: string | URL, cookies: str
 }
 
 export function authFailure(res: ServerResponse, error: unknown) {
-  const status = error instanceof AdmissionError && [401, 403, 429].includes(error.status) ? error.status : 503;
+  const status = error instanceof AdmissionError && [400, 401, 403, 413, 415, 429].includes(error.status) ? error.status : 503;
   const messages: Record<number, string> = {
     401: "Sign in with Central Auth to continue", 403: "Central Auth denied access",
+    400: "Invalid request", 413: "Request too large", 415: "JSON content required",
     429: "PDLC owner is busy", 503: "PDLC owner temporarily unavailable",
   };
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" })

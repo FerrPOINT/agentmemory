@@ -53,6 +53,7 @@ type RestHandler = (req: HttpRequest<never>) => Promise<McpHttpResponse>;
 export type McpHttpDeps = {
   secret?: string;
   skills?: boolean;
+  apps?: boolean;
   isKnownTool: (name: string) => boolean;
   singleRequestTools?: ReadonlySet<string>;
   rest: Record<
@@ -203,7 +204,7 @@ function discoverResult(skills = false, apps = false): JsonObject {
 async function dispatch(deps: McpHttpDeps, call: Call): Promise<Outcome> {
   const { req, method, params, modern } = call;
   // HTTP is stateless. Only opt in on requests carrying their own UI capabilities.
-  const apps = modern && isObject(params._meta) && supportsMemoryApp(params._meta[META_CLIENT_CAPABILITIES]);
+  const apps = deps.apps !== false && modern && isObject(params._meta) && supportsMemoryApp(params._meta[META_CLIENT_CAPABILITIES]);
   const workspace = apps && deps.isKnownTool("workspace_search");
   const cache = apps ? PRIVATE_LIVE : PUBLIC_LIST;
   if (deps.skills) {
