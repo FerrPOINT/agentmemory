@@ -26,6 +26,7 @@ const cursorShape = z.object({ accepted_at: z.string(), comment_id: z.uuid() });
 type HistoryCursor = z.infer<typeof cursorShape>;
 const resultShape = z.object({ records: z.array(z.object({
   comment_id: z.string(), task_key: z.string(), stage: z.string(), next_stage: z.string().nullable(), role: z.string(), outcome: z.string(),
+  source_kind: z.enum(["manual", "delivery", "requirements"]),
   source_url: z.url().refine(value => new URL(value).origin === location.origin),
   accepted_at: z.string(), relevance: z.number().nullable(), matches: z.array(z.string()),
   note: experienceNote,
@@ -34,6 +35,7 @@ type Results = z.infer<typeof resultShape>["records"];
 type Filters = z.infer<typeof experienceFilters>;
 const fields: Record<string, string> = { summary: "вывод", reason: "обоснование", conditions: "условия", component: "компонент", profession: "профессия", current_stage: "текущая стадия" };
 const kinds = { observation: "Наблюдение", hypothesis: "Гипотеза", confirmed_decision: "Подтверждённое решение" };
+const sources = { manual: "Ручной результат", delivery: "Принятый результат SDLC", requirements: "Подтверждённые требования" };
 const topics: Record<z.infer<typeof experienceTopic>, string> = {
   business_rule: "Бизнес-правило", domain_finding: "Предметная область",
   architecture_decision: "Архитектурное решение", implementation_pattern: "Решение в реализации",
@@ -197,7 +199,7 @@ function App() {
                 <p className="text-text-muted mt-2"><strong>Обоснование:</strong> {record.note.reason}</p>
                 <p className="text-text-muted mt-2"><strong>Применимо:</strong> {record.note.conditions}</p>
                 {record.relevance !== null && <p className="text-xs text-text-muted mt-2">Совпадение по {record.matches.length ? record.matches.map(field => fields[field] ?? field).join(", ") : "содержанию результата"}</p>}
-                <div className="experience-meta mt-3"><span>{record.note.component}</span><a href={record.source_url}>Источник {record.task_key}</a></div>
+                <div className="experience-meta mt-3"><span>{record.note.component}</span><span>{sources[record.source_kind]}</span><a href={record.source_url}>Запись {record.task_key} и источник</a></div>
               </li>)}</ul>}
             {!query && (historyPages.length > 0 || nextCursor) && <div className="flex justify-between gap-2 mt-4">
               <Button variant="outline" disabled={!historyPages.length} onClick={() => setHistoryPages(pages => pages.slice(0, -1))}>Предыдущая</Button>

@@ -103,7 +103,7 @@ beforeEach(async () => {
       return respond(200, { tracker_instance_id: "fixture", project_id: projectId,
         access_scope_sha256: (changeScopeOnSecondPage && after ? "b" : "a").repeat(64),
         assignment, records: after ? [] : visibleNotes,
-        next_after: changeScopeOnSecondPage && !after ? subject : null });
+        next_after: changeScopeOnSecondPage && !after ? (visibleNotes.at(-1)?.comment_id ?? subject) : null });
     }
 
     if (path === "/agentmemory/health") return respond(200, { status: "healthy" });
@@ -269,6 +269,11 @@ describe("PDLC Central Auth viewer", () => {
   });
   it("discards a paginated projection when its authorized spaces change", async () => {
     changeScopeOnSecondPage = true;
+    visibleNotes = [{ comment_id: subject, task_id: projectId, task_key: "MARKET-7", stage: "Testing", next_stage: null,
+      role: "tester", author_subject: subject, source_kind: "manual", source_id: "old-space", previous_result_id: null,
+      outcome: "Completed", accepted_at: "2026-12-27T06:00:00Z", updated_at: "2026-12-27T06:00:00Z",
+      source_sha256: "a".repeat(64), note: { kind: "observation", topic: "regression", summary: "Retry preserves receipt",
+        reason: "Retry may duplicate a committed write", conditions: "Lost response", component: "tracker" } }];
     const calls = sdkCalls;
     const response = await fetch(browser + "/memory/api/pdlc/experience", { method: "POST",
       headers: { Authorization: "Bearer pdlc_pat_agent", "Content-Type": "application/json" },
