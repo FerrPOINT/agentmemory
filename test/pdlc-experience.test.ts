@@ -46,4 +46,10 @@ describe("project experience projection", () => {
     await run([], { reconcile: true, scanStarted: "2026-12-27T07:00:00Z" });
     expect((await run([corrected], { request })).records).toEqual([]);
   });
+  it("shares experience from other tasks while preserving explicit task history", () => {
+    const own = record(a, "Retry own receipt");
+    const other = { ...record(b, "Retry cross-task receipt"), task_id: "276dbe28-1003-4f4a-ae06-ee38947e7db8" };
+    expect(rankExperience([own, other], { ...request, task: taskId }).map(row => row.comment_id)).toEqual([b]);
+    expect(rankExperience([own, other], { ...request, historyTask: taskId }).map(row => row.comment_id)).toEqual([a]);
+  });
 });

@@ -65,7 +65,9 @@ function version(value: string) {
 }
 
 export function rankExperience(records: Experience[], request: ExperienceRequest) {
-  const eligible = request.historyTask ? records.filter(record => record.task_id === request.historyTask) : records;
+  const eligible = request.historyTask
+    ? records.filter(record => record.task_id === request.historyTask)
+    : records.filter(record => record.task_id !== request.task);
   if (!request.query.trim()) return eligible.sort((a, b) => version(b.accepted_at).localeCompare(version(a.accepted_at)) || a.comment_id.localeCompare(b.comment_id))
     .slice(0, request.limit).map(record => ({ ...record, relevance: null, matches: [] as string[] }));
   const byId = new Map(eligible.map(record => [record.comment_id, record]));
