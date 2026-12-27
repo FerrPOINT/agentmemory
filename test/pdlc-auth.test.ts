@@ -16,6 +16,7 @@ let challenge: string, nonce: string, state: string;
 let admitted: boolean;
 let serviceAllowed: boolean;
 let agentAllowed: boolean;
+let changeScopeOnSecondPage: boolean;
 let visibleNotes: Experience[];
 const assignmentTask = "ebf62982-7fd6-40ff-96fd-53f1ecf5f588";
 let sdkCalls: number;
@@ -36,6 +37,7 @@ beforeEach(async () => {
   admitted = true;
   serviceAllowed = true;
   agentAllowed = true;
+  changeScopeOnSecondPage = false;
   visibleNotes = [];
   sdkCalls = 0;
   tokenCalls = 0;
@@ -89,12 +91,19 @@ beforeEach(async () => {
     if (path === "/api/v1/runtime/branding") return respond(200, { branding: { product_short_name: "PDLC", design: { version: 1 } } });
     if (path === "/api/v1/sdlc/project-directory") return respond(200, { contract_version: 1, tracker_instance_id: "fixture", projects: [{ id: projectId, key: "MARKET", name: "Marketplace" }], next_cursor: null });
     if (path.endsWith("/sdlc/experience")) {
-      const task = new URL(req.url!, issuer).searchParams.get("assignment_task");
+      const search = new URL(req.url!, issuer).searchParams;
+      const task = search.get("assignment_task");
       if (path !== `/api/v1/projects/${projectId}/sdlc/experience` ||
           (req.headers.authorization === "Bearer pdlc_pat_agent" ? task !== assignmentTask : task !== null || !admitted)) {
         return respond(403, {});
       }
-      return respond(200, { tracker_instance_id: "fixture", project_id: projectId, records: visibleNotes, next_after: null });
+      const assignment = task ? { task_id: assignmentTask, assignment_id: projectId, assignment_version: 1,
+        role: "developer", stage: "Development", title: "Retry receipt", component: "tracker", requirement_revision: null, goal: null } : null;
+      const after = search.get("after");
+      return respond(200, { tracker_instance_id: "fixture", project_id: projectId,
+        access_scope_sha256: (changeScopeOnSecondPage && after ? "b" : "a").repeat(64),
+        assignment, records: after ? [] : visibleNotes,
+        next_after: changeScopeOnSecondPage && !after ? subject : null });
     }
 
     if (path === "/agentmemory/health") return respond(200, { status: "healthy" });
@@ -235,10 +244,11 @@ describe("PDLC Central Auth viewer", () => {
     const comment = "fb6347d2-59de-4e31-b3b2-e773cf1b0fdf";
     visibleNotes = [{ comment_id: comment, task_id: subject, task_key: "MARKET-7", stage: "Testing", next_stage: "Development", role: "tester", author_subject: subject,
       source_kind: "delivery", source_id: comment, previous_result_id: null, outcome: "rework", accepted_at: "2026-12-27T06:00:00Z", updated_at: "2026-12-27T06:00:00Z",
-      source_sha256: "a".repeat(64), note: { kind: "observation", summary: "Retry preserves receipt", conditions: "Lost response", component: "tracker" } }];
+      source_sha256: "a".repeat(64), note: { kind: "observation", topic: "defect_resolution", summary: "Retry preserves receipt", reason: "Retry may duplicate a committed write", conditions: "Lost response", component: "tracker" } }];
     const found = await (await fetch(rest, { method: "POST", headers, body: JSON.stringify(body) })).json();
     expect(found.records[0].source_url).toBe(`https://pdlc.test/tracker/issues/MARKET-7#comment-${comment}`);
     expect((await fetch(rest, { method: "POST", headers, body: JSON.stringify({ ...body, task: projectId }) })).status).toBe(403);
+    expect((await fetch(rest, { method: "POST", headers, body: JSON.stringify({ ...body, filters: { role: "project_manager" } }) })).status).toBe(400);
     const mcp = browser + "/memory/mcp";
     const rpc = (method: string, params = {}) => fetch(mcp, { method: "POST", headers,
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
@@ -256,5 +266,14 @@ describe("PDLC Central Auth viewer", () => {
   it("rejects an incomplete PDLC configuration instead of falling back to the personal viewer", () => {
     expect(() => pdlcConfig({ PDLC_AUTH_ISSUER: "https://pdlc.test" })).toThrow();
     expect(pdlcConfig({})).toBeNull();
+  });
+  it("discards a paginated projection when its authorized spaces change", async () => {
+    changeScopeOnSecondPage = true;
+    const calls = sdkCalls;
+    const response = await fetch(browser + "/memory/api/pdlc/experience", { method: "POST",
+      headers: { Authorization: "Bearer pdlc_pat_agent", "Content-Type": "application/json" },
+      body: JSON.stringify({ project: projectId, task: assignmentTask, query: "retry" }) });
+    expect(response.status).toBe(503);
+    expect(sdkCalls).toBe(calls);
   });
 });

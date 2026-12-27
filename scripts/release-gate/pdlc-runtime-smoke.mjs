@@ -28,7 +28,7 @@ const record = {
   role: "tester", author_subject: subject, source_kind: "manual", source_id: "fixture",
   previous_result_id: null, outcome: "rework", accepted_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z", source_sha256: "b".repeat(64),
-  note: { kind: "observation", summary: "Retry preserves receipt", conditions: "Lost response", component: "fixture" },
+  note: { kind: "observation", topic: "defect_resolution", summary: "Retry preserves receipt", reason: "Retry may duplicate a committed write", conditions: "Lost response", component: "fixture" },
 };
 
 function startOwner() {
@@ -55,7 +55,11 @@ function startOwner() {
     }
     if (url.pathname === `/api/v1/projects/${project}/sdlc/experience`
         && url.searchParams.get("assignment_task") === assignment && auth === "Bearer " + agentToken) {
-      return reply(200, { tracker_instance_id: "fixture", project_id: project, records: [record], next_after: null });
+      return reply(200, { tracker_instance_id: "fixture", project_id: project,
+        access_scope_sha256: "a".repeat(64),
+        assignment: { task_id: assignment, assignment_id: comment, assignment_version: 1, role: "developer",
+          stage: "Development", title: "Retry receipt", component: "fixture", requirement_revision: null, goal: null },
+        records: [record], next_after: null });
     }
     return reply(403, {});
   }).listen(3771, "127.0.0.1");

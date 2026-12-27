@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import type { IIIClient } from "iii-sdk";
 import type { StateKV } from "../src/state/kv.js";
 import { registerExperience, rankExperience, type Experience, type ExperienceRequest } from "../src/pdlc/experience.js";
+import type { ExperienceAssignment, ExperienceRole, ExperienceTopic } from "../src/pdlc/experience-contract.js";
 const project = "b830a9de-5c53-4d3c-99b7-b733fa462ac7";
 const taskId = "983dbe28-1003-4f4a-ae06-ee38947e7db8";
 const a = "8e317f99-1028-4656-8ca6-1468af778049";
@@ -12,7 +13,10 @@ function record(id: string, summary: string, updated_at = initial): Experience {
   return { comment_id: id, task_id: taskId, task_key: "PDLC-TASK-112", stage: "Testing", next_stage: "Development", role: "tester", author_subject: project,
     source_kind: "delivery", source_id: id, previous_result_id: null, outcome: "rework", accepted_at: initial, updated_at,
     source_sha256: updated_at === initial ? "a".repeat(64) : "b".repeat(64),
-    note: { kind: "observation", summary, conditions: "Lost network response", component: "tracker" } };
+    note: { kind: "observation", topic: "defect_resolution", summary, reason: "Retry can duplicate a committed write", conditions: "Lost network response", component: "tracker" } };
+}
+function assignment(role: ExperienceRole = "developer"): ExperienceAssignment {
+  return { task_id: taskId, assignment_id: a, assignment_version: 1, role, stage: "Development", title: "Retry receipt", component: "tracker", requirement_revision: 1, goal: null };
 }
 function runner() {
   const state = new Map<string, unknown>();
@@ -21,7 +25,7 @@ function runner() {
   const kv = { backend: "redis", get: vi.fn(async (_scope, id) => state.get(id) ?? null),
     list: vi.fn(async () => [...state.values()]), set: vi.fn(async (_scope, id, row) => { state.set(id, row); }) } as unknown as StateKV;
   registerExperience(sdk, kv);
-  return (records: Experience[], extra: Record<string, unknown> = {}) => handle!({ corpus: { instance: "tracker", project, records }, ...extra });
+  return (records: Experience[], extra: Record<string, unknown> = {}) => handle!({ corpus: { instance: "tracker", project, assignment: null, records }, ...extra });
 }
 const request: ExperienceRequest = { project, query: "retry receipt", limit: 10 };
 describe("project experience projection", () => {
@@ -49,7 +53,7 @@ describe("project experience projection", () => {
   it("shares experience from other tasks while preserving explicit task history", () => {
     const own = record(a, "Retry own receipt");
     const other = { ...record(b, "Retry cross-task receipt"), task_id: "276dbe28-1003-4f4a-ae06-ee38947e7db8" };
-    expect(rankExperience([own, other], { ...request, task: taskId }).map(row => row.comment_id)).toEqual([b]);
+    expect(rankExperience([own, other], { ...request, task: taskId }, assignment()).map(row => row.comment_id)).toEqual([b]);
     expect(rankExperience([own, other], { ...request, historyTask: taskId }).map(row => row.comment_id)).toEqual([a]);
   });
   it("pages the entire authorized history at stable timestamp and comment boundaries", async () => {
@@ -62,5 +66,54 @@ describe("project experience projection", () => {
     const second = await run(notes, { request: { ...query, historyCursor: first.next_cursor } });
     expect(second.records?.map(row => row.comment_id)).toEqual([b]);
     expect(second.next_cursor).toBeNull();
+  });
+  const crossTask = (id: string, topic: ExperienceTopic, summary = "Retry receipt preserves the committed result") => ({
+    ...record(id, summary), task_id: "276dbe28-1003-4f4a-ae06-ee38947e7db8", note: { ...record(id, summary).note, topic },
+  });
+  it.each<[ExperienceRole, ExperienceTopic]>([
+    ["project_manager", "business_rule"], ["analyst", "domain_finding"], ["architect", "architecture_decision"],
+    ["developer", "regression"], ["reviewer", "review_finding"], ["tester", "regression"], ["devops", "operational_lesson"],
+  ])("prioritizes the topic relevant to %s without splitting project memory", (role, topic) => {
+    const unrelatedTopic = ["project_manager", "analyst", "tester"].includes(role) ? "implementation_pattern" : "business_rule";
+    const preferred = crossTask(a, topic);
+    const other = crossTask(b, unrelatedTopic, "Retry receipt prevents a duplicated result");
+    const result = rankExperience([other, preferred], { ...request, task: taskId, limit: 3 }, assignment(role));
+    expect(result[0].comment_id).toBe(a);
+    expect(result[0].matches).toContain("profession");
+  });
+  it("uses the verified requirement goal for automatic Russian search and excludes hypotheses and unrelated results", () => {
+    const context = { ...assignment("tester"), title: "Регрессионная проверка", component: null,
+      goal: "Распределение суммы при нулевом общем весе" };
+    const good = crossTask(a, "regression", "Распределения суммы при нулевом общем весе проверяются двумя случаями");
+    const unrelated = crossTask(b, "operational_lesson", "Развёртывание образа после выбора сервиса");
+    const hypothesis = { ...good, comment_id: "4a934690-eb13-4418-8ff7-723dc6a03d20", note: { ...good.note, kind: "hypothesis" as const } };
+    const result = rankExperience([unrelated, hypothesis, good], { ...request, task: taskId, query: "", limit: 3 }, context);
+    expect(result.map(row => row.comment_id)).toEqual([a]);
+    expect(rankExperience([good], { ...request, task: taskId, query: "несуществующая функция шифрования" }, context)).toEqual([]);
+    expect(() => rankExperience([good], { ...request, task: taskId })).toThrow("Current assignment");
+  });
+  it("applies viewer filters and collapses duplicate lessons in search", () => {
+    const first = crossTask(a, "regression");
+    const second = crossTask(b, "regression");
+    expect(rankExperience([first, second], { ...request, filters: { topic: "regression" } })).toHaveLength(1);
+    expect(rankExperience([first], { ...request, filters: { topic: "operational_lesson" } })).toEqual([]);
+  });
+  it("does not give a task a note just because both refer to the same component", () => {
+    const unrelated = crossTask(a, "architecture_decision", "Design the task control layout");
+    unrelated.note = { ...unrelated.note, component: "tracker/task-control", reason: "One owner for manual state", conditions: "Task control layout" };
+    const context = { ...assignment("reviewer"), component: "tracker/task-control", title: "Resume SQL gate tracker task control" };
+    expect(rankExperience([unrelated], { ...request, task: taskId, query: "" }, context)).toEqual([]);
+    expect(rankExperience([unrelated], { ...request, task: taskId, query: "tracker task control" }, context)).toEqual([]);
+    const incidental = crossTask(b, "architecture_decision", "Tracker SQL layout uses a single state owner");
+    incidental.note = { ...incidental.note, component: "tracker/task-control", reason: "One owner for manual state", conditions: "Task control layout" };
+    const applicable = crossTask(a, "review_finding", "Resume SQL gate preserves accepted proof");
+    expect(rankExperience([incidental, applicable], { ...request, task: taskId, query: "" }, context).map(row => row.comment_id)).toEqual([a]);
+  });
+  it("keeps substantially weaker incidental matches out of a task recommendation", () => {
+    const applicable = crossTask(a, "review_finding", "Resume SQL gate preserves accepted proof for the author and transaction");
+    const incidental = crossTask(b, "review_finding", "Formatting gate checks the author metadata");
+    const context = { ...assignment("reviewer"), title: "Resume SQL gate accepted proof author transaction", component: null };
+    expect(rankExperience([incidental, applicable], { ...request, task: taskId, query: "" }, context).map(row => row.comment_id)).toEqual([a]);
+    expect(rankExperience([incidental, applicable], { ...request, query: context.title }).map(row => row.comment_id)).toContain(b);
   });
 });
