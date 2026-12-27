@@ -65,3 +65,5 @@ npx vitest run test/pdlc-auth.test.ts test/pdlc-experience.test.ts test/pdlc-ski
 ```
 
 The HTTP test exercises the actual viewer entry point with a local Central Auth fixture: state and PKCE, JWT verification, secure cookie flags, permitted and denied admission, filtered catalog, revocation on the next request, rejection of the privileged upstream API and same-origin logout. Scoped projection tests cover authorization before ranking, exact retries, corrections at sub-millisecond precision, tombstones and late replay. Production registration, live SSO, real source-owner readback and Kubernetes acceptance must be verified against the installed image.
+
+The manual `PDLC qualification` CI workflow builds the exact Linux candidate, runs it without external network access under its production user and resource limits, and uses synthetic local owner responses to check package publication, authorized experience and persistence after restart. Start it with `workflow_dispatch` or apply the `pdlc-release-qualification` label to a pull request at its integrated qualification milestone.

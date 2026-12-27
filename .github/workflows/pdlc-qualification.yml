@@ -3,14 +3,7 @@ name: PDLC qualification
 on:
   pull_request:
     branches: [main]
-    paths:
-      - '.github/workflows/pdlc-qualification.yml'
-      - 'src/**'
-      - 'test/**'
-      - 'package.json'
-      - 'scripts/**'
-      - 'deploy/**'
-      - 'docker-compose.yml'
+    types: [labeled]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +15,7 @@ concurrency:
 
 jobs:
   qualification:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'pdlc-release-qualification'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -55,9 +49,9 @@ jobs:
             --volume agentmemory-pdlc-qualification-data:/data \
             --env PDLC_MODE=1 --env PDLC_AUTH_ISSUER=https://pdlc.test \
             --env PDLC_PUBLIC_ORIGIN=https://pdlc.test \
-            --env PDLC_AUTH_INTERNAL_ORIGIN=http://auth \
+            --env PDLC_AUTH_INTERNAL_ORIGIN=http://127.0.0.1:3771 \
             --env PDLC_ADMIN_INTERNAL_ORIGIN=http://admin \
-            --env PDLC_TRACKER_INTERNAL_ORIGIN=http://tracker \
+            --env PDLC_TRACKER_INTERNAL_ORIGIN=http://127.0.0.1:3771 \
             --env PDLC_OIDC_CLIENT_ID=agentmemory --env PDLC_BASE_PATH=/memory \
             --env PDLC_SESSION_KEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')" \
             --env AGENTMEMORY_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')" \
@@ -75,9 +69,17 @@ jobs:
           }
           probe
           docker exec agentmemory-pdlc-qualification node -e 'fetch("http://127.0.0.1:3113/memory/api/pdlc/experience",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project:"b830a9de-5c53-4d3c-99b7-b733fa462ac7"})}).then(r=>process.exit(r.status===403||r.status===401?0:1)).catch(()=>process.exit(1))'
+          start_owner() {
+            docker cp scripts/release-gate/pdlc-runtime-smoke.mjs agentmemory-pdlc-qualification:/tmp/pdlc-runtime-smoke.mjs
+            docker exec -d agentmemory-pdlc-qualification node /tmp/pdlc-runtime-smoke.mjs owner
+          }
+          start_owner
+          docker exec agentmemory-pdlc-qualification node /tmp/pdlc-runtime-smoke.mjs publish
           test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' agentmemory-pdlc-qualification)" = "$(git rev-parse HEAD)"
           docker restart agentmemory-pdlc-qualification
           probe
+          start_owner
+          docker exec agentmemory-pdlc-qualification node /tmp/pdlc-runtime-smoke.mjs read
       - name: Runtime diagnostics and fixture cleanup
         if: always()
         run: |
