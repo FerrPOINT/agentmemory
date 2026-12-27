@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { startViewerServer } from "../src/viewer/server.js";
 import { pdlcConfig } from "../src/pdlc/config.js";
+import type { Experience } from "../src/pdlc/experience.js";
 
 const subject = "b830a9de-5c53-4d3c-99b7-b733fa462ac7";
 const client = "agentmemory";
@@ -15,6 +16,7 @@ let challenge: string, nonce: string, state: string;
 let admitted: boolean;
 let serviceAllowed: boolean;
 let agentAllowed: boolean;
+let visibleNotes: Experience[];
 const assignmentTask = "ebf62982-7fd6-40ff-96fd-53f1ecf5f588";
 let sdkCalls: number;
 let tokenCalls: number, privateCalls: number;
@@ -34,6 +36,7 @@ beforeEach(async () => {
   admitted = true;
   serviceAllowed = true;
   agentAllowed = true;
+  visibleNotes = [];
   sdkCalls = 0;
   tokenCalls = 0;
   privateCalls = 0;
@@ -91,7 +94,7 @@ beforeEach(async () => {
           (req.headers.authorization === "Bearer pdlc_pat_agent" ? task !== assignmentTask : task !== null || !admitted)) {
         return respond(403, {});
       }
-      return respond(200, { tracker_instance_id: "fixture", project_id: projectId, records: [], next_after: null });
+      return respond(200, { tracker_instance_id: "fixture", project_id: projectId, records: visibleNotes, next_after: null });
     }
 
     if (path === "/agentmemory/health") return respond(200, { status: "healthy" });
@@ -115,7 +118,7 @@ beforeEach(async () => {
   vi.stubEnv("PDLC_SKILLS_REVISION", "a".repeat(40));
   const sdk = { trigger: async ({ payload, function_id }: { payload: { op: string }; function_id: string }) => {
     sdkCalls++;
-    if (function_id === "mem::pdlc-experience") return { records: [] };
+    if (function_id === "mem::pdlc-experience") return { records: visibleNotes.map(note => ({ ...note, relevance: 1, matches: ["summary"] })) };
     return payload.op === "read" ? { status: 200, package: { revision: "a".repeat(40) } } : { status: 201 };
   } };
   viewer = startViewerServer(0, null, sdk, "internal daemon secret", addresses(upstream).port);
@@ -229,6 +232,12 @@ describe("PDLC Central Auth viewer", () => {
     const read = await fetch(rest, { method: "POST", headers, body: JSON.stringify(body) });
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual({ tracker_instance_id: "fixture", project_id: projectId, records: [] });
+    const comment = "fb6347d2-59de-4e31-b3b2-e773cf1b0fdf";
+    visibleNotes = [{ comment_id: comment, task_id: subject, task_key: "MARKET-7", stage: "Testing", next_stage: "Development", role: "tester", author_subject: subject,
+      source_kind: "delivery", source_id: comment, previous_result_id: null, outcome: "rework", accepted_at: "2026-12-27T06:00:00Z", updated_at: "2026-12-27T06:00:00Z",
+      source_sha256: "a".repeat(64), note: { kind: "observation", summary: "Retry preserves receipt", conditions: "Lost response", component: "tracker" } }];
+    const found = await (await fetch(rest, { method: "POST", headers, body: JSON.stringify(body) })).json();
+    expect(found.records[0].source_url).toBe(`https://pdlc.test/tracker/issues/MARKET-7#comment-${comment}`);
     expect((await fetch(rest, { method: "POST", headers, body: JSON.stringify({ ...body, task: projectId }) })).status).toBe(403);
     const mcp = browser + "/memory/mcp";
     const rpc = (method: string, params = {}) => fetch(mcp, { method: "POST", headers,
@@ -237,7 +246,7 @@ describe("PDLC Central Auth viewer", () => {
     expect(tools.result.tools.map((tool: {name: string}) => tool.name)).toEqual(["project_experience_search"]);
     const search = await (await rpc("tools/call", { name: "project_experience_search", arguments: body })).json();
     expect(search.result.isError).toBe(false);
-    expect(JSON.parse(search.result.content[0].text)).toEqual({ tracker_instance_id: "fixture", project_id: projectId, records: [] });
+    expect(JSON.parse(search.result.content[0].text)).toEqual(found);
     const hidden = await (await rpc("tools/call", { name: "project_experience_search", arguments: { ...body, task: projectId } })).json();
     expect(hidden.result.isError).toBe(true);
     agentAllowed = false;

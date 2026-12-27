@@ -124,7 +124,10 @@ export async function lookupExperience(config: PdlcConfig, sdk: Pick<IIIClient, 
   const corpus = await readAuthorizedExperience(config, token, input.project, input.task);
   const result = await sdk.trigger({ function_id: experienceFunction, payload: { corpus, request: input } });
   const response = z.strictObject({ records: z.array(experience.extend({ relevance: z.number().nullable(), matches: z.array(z.string()) })).max(30) }).parse(result);
-  return { tracker_instance_id: corpus.instance, project_id: corpus.project, records: response.records };
+  const records = response.records.map(record => ({ ...record,
+    source_url: new URL(`/tracker/issues/${record.task_key}#comment-${record.comment_id}`, config.publicOrigin).href,
+  }));
+  return { tracker_instance_id: corpus.instance, project_id: corpus.project, records };
 }
 
 const directoryPage = z.strictObject({ contract_version: z.literal(1), tracker_instance_id: z.string().min(1),
