@@ -118,7 +118,7 @@ beforeEach(async () => {
   vi.stubEnv("PDLC_SKILLS_REVISION", "a".repeat(40));
   const sdk = { trigger: async ({ payload, function_id }: { payload: { op: string }; function_id: string }) => {
     sdkCalls++;
-    if (function_id === "mem::pdlc-experience") return { records: visibleNotes.map(note => ({ ...note, relevance: 1, matches: ["summary"] })) };
+    if (function_id === "mem::pdlc-experience") return { records: visibleNotes.map(note => ({ ...note, relevance: 1, matches: ["summary"] })), next_cursor: null };
     return payload.op === "read" ? { status: 200, package: { revision: "a".repeat(40) } } : { status: 201 };
   } };
   viewer = startViewerServer(0, null, sdk, "internal daemon secret", addresses(upstream).port);
@@ -231,7 +231,7 @@ describe("PDLC Central Auth viewer", () => {
     const body = { project: projectId, task: assignmentTask, query: "retry" };
     const read = await fetch(rest, { method: "POST", headers, body: JSON.stringify(body) });
     expect(read.status).toBe(200);
-    expect(await read.json()).toEqual({ tracker_instance_id: "fixture", project_id: projectId, records: [] });
+    expect(await read.json()).toEqual({ tracker_instance_id: "fixture", project_id: projectId, records: [], next_cursor: null });
     const comment = "fb6347d2-59de-4e31-b3b2-e773cf1b0fdf";
     visibleNotes = [{ comment_id: comment, task_id: subject, task_key: "MARKET-7", stage: "Testing", next_stage: "Development", role: "tester", author_subject: subject,
       source_kind: "delivery", source_id: comment, previous_result_id: null, outcome: "rework", accepted_at: "2026-12-27T06:00:00Z", updated_at: "2026-12-27T06:00:00Z",

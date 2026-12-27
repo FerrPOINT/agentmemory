@@ -50,9 +50,9 @@ Search always obtains a current owner-authorized projection before constructing 
 
 | Surface | Contract |
 | --- | --- |
-| `POST /memory/api/pdlc/experience` | Project, optional assigned task (agent) or history task (human), query and limit |
+| `POST /memory/api/pdlc/experience` | Project, optional assigned task (agent) or history task (human), query and limit. Chronological results return `next_cursor` with source timestamp and comment ID; pass it as `historyCursor` for the next page. Each record includes `source_url` for the current Tracker comment. |
 | `POST /memory/mcp` | Agent-only tool `project_experience_search`; permission and exact assignment are checked for every call |
-| `/memory/` | Project search and history; the source link opens the original Tracker comment |
+| `/memory/` | Project search and paginated chronological history; the source link opens the original Tracker comment |
 
 The first production sync is bounded by the activation timestamp and the dedicated reader's project memberships. Historical tasks without an explicit source note are incomplete history; expanding the import requires a selected time range and source-owner review.
 

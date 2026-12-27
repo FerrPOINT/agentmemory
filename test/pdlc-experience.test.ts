@@ -16,7 +16,7 @@ function record(id: string, summary: string, updated_at = initial): Experience {
 }
 function runner() {
   const state = new Map<string, unknown>();
-  let handle: (payload: unknown) => Promise<{ records?: Experience[]; stored?: number }>;
+  let handle: (payload: unknown) => Promise<{ records?: Experience[]; stored?: number; next_cursor?: {accepted_at: string; comment_id: string} | null }>;
   const sdk = { registerFunction: vi.fn((_id, fn) => { handle = fn; }) } as unknown as IIIClient;
   const kv = { backend: "redis", get: vi.fn(async (_scope, id) => state.get(id) ?? null),
     list: vi.fn(async () => [...state.values()]), set: vi.fn(async (_scope, id, row) => { state.set(id, row); }) } as unknown as StateKV;
@@ -51,5 +51,16 @@ describe("project experience projection", () => {
     const other = { ...record(b, "Retry cross-task receipt"), task_id: "276dbe28-1003-4f4a-ae06-ee38947e7db8" };
     expect(rankExperience([own, other], { ...request, task: taskId }).map(row => row.comment_id)).toEqual([b]);
     expect(rankExperience([own, other], { ...request, historyTask: taskId }).map(row => row.comment_id)).toEqual([a]);
+  });
+  it("pages the entire authorized history at stable timestamp and comment boundaries", async () => {
+    const run = runner();
+    const notes = [record(b, "Second result"), record(a, "First result")];
+    const query = { ...request, query: "", limit: 1, historyTask: taskId };
+    const first = await run(notes, { request: query });
+    expect(first.records?.map(row => row.comment_id)).toEqual([a]);
+    expect(first.next_cursor).toEqual({ accepted_at: initial, comment_id: a });
+    const second = await run(notes, { request: { ...query, historyCursor: first.next_cursor } });
+    expect(second.records?.map(row => row.comment_id)).toEqual([b]);
+    expect(second.next_cursor).toBeNull();
   });
 });

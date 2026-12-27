@@ -21,12 +21,14 @@ const accountShape = z.object({ id: z.string(), name: z.string(), email: z.strin
 const projectShape = z.object({ projects: z.array(z.object({ id: z.string(), key: z.string(), name: z.string() })) });
 type Account = z.infer<typeof accountShape>;
 type Projects = z.infer<typeof projectShape>["projects"];
+const cursorShape = z.object({ accepted_at: z.string(), comment_id: z.uuid() });
+type HistoryCursor = z.infer<typeof cursorShape>;
 const resultShape = z.object({ records: z.array(z.object({
   comment_id: z.string(), task_key: z.string(), stage: z.string(), next_stage: z.string().nullable(), role: z.string(), outcome: z.string(),
   source_url: z.url().refine(value => new URL(value).origin === location.origin),
   accepted_at: z.string(), relevance: z.number().nullable(), matches: z.array(z.string()),
   note: z.object({ kind: z.enum(["observation", "hypothesis", "confirmed_decision"]), summary: z.string(), conditions: z.string(), component: z.string() }),
-})) });
+})), next_cursor: cursorShape.nullable() });
 type Results = z.infer<typeof resultShape>["records"];
 const fields: Record<string, string> = { summary: "вывод", conditions: "условия", component: "компонент", stage: "стадия", outcome: "результат" };
 const kinds = { observation: "Наблюдение", hypothesis: "Гипотеза", confirmed_decision: "Подтверждённое решение" };
@@ -78,14 +80,18 @@ function App() {
   });
   const [searchText, setSearchText] = useState("");
   const [query, setQuery] = useState("");
+  const [historyPages, setHistoryPages] = useState<HistoryCursor[]>([]);
+  const [nextCursor, setNextCursor] = useState<HistoryCursor | null>(null);
   const [results, setResults] = useState<Results | null>(null);
   const [searchError, setSearchError] = useState(false);
   const project = projects?.find(item => item.id === selected || (!selected && item.key === params.get("project_key")));
   const selectedProjectId = project?.id;
+  const cursor = historyPages.at(-1);
 
   useEffect(() => {
     setResults(null);
     setSearchError(false);
+    setNextCursor(null);
     if (!project || !account) return;
     let controller: AbortController | null = null;
     const load = () => {
@@ -94,20 +100,20 @@ function App() {
       controller = current;
       void fetch(basePath + "/api/pdlc/experience", {
         method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: project.id, query, historyTask, limit: 20 }),
+        body: JSON.stringify({ project: project.id, query, historyTask, historyCursor: cursor, limit: 20 }),
         signal: AbortSignal.any([current.signal, AbortSignal.timeout(25000)]),
       }).then(async response => {
         if (!response.ok) throw new Error("Experience unavailable");
-        return resultShape.parse(await response.json()).records;
-      }).then(rows => { if (!current.signal.aborted) { setResults(rows); setSearchError(false); } })
-        .catch(() => { if (!current.signal.aborted) { setResults(null); setSearchError(true); } })
+        return resultShape.parse(await response.json());
+      }).then(page => { if (!current.signal.aborted) { setResults(page.records); setNextCursor(page.next_cursor); setSearchError(false); } })
+        .catch(() => { if (!current.signal.aborted) { setResults(null); setNextCursor(null); setSearchError(true); } })
         .finally(() => { if (controller === current) controller = null; });
     };
     load();
     const timer = window.setInterval(load, 30000);
     document.addEventListener("visibilitychange", load);
     return () => { controller?.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", load); };
-  }, [selectedProjectId, account?.id, query, historyTask]);
+  }, [selectedProjectId, account?.id, query, historyTask, cursor]);
   useEffect(() => {
     let current: AbortController | null = null;
     const load = () => {
@@ -147,13 +153,13 @@ function App() {
         : projects.length === 0 ? <p className="text-text-muted mt-3">Нет доступных проектов.</p>
         : <div className="pdlc-layout">
           <ul className="project-list">{projects.map(item => <li key={item.id}><button type="button" aria-pressed={selectedProjectId === item.id}
-            onClick={() => { setSelected(item.id); setHistoryTask(undefined); setResults(null); setSearchError(false); }}><span className="project-key">{item.key}</span><span>{item.name}</span></button></li>)}</ul>
+            onClick={() => { setSelected(item.id); setHistoryTask(undefined); setHistoryPages([]); setResults(null); setSearchError(false); }}><span className="project-key">{item.key}</span><span>{item.name}</span></button></li>)}</ul>
           {project && account && <section className="experience-panel">
             <h2 className="text-lg font-medium">Опыт проекта · {project.name}{historyTask ? " · задача" : ""}</h2>
-            <form className="experience-search" onSubmit={event => { event.preventDefault(); setQuery(searchText.trim()); }}>
+            <form className="experience-search" onSubmit={event => { event.preventDefault(); setHistoryPages([]); setQuery(searchText.trim()); }}>
               <input aria-label="Поиск опыта" placeholder="Решение, ошибка или компонент" value={searchText} onChange={event => setSearchText(event.target.value)} maxLength={512} />
               <Button type="submit">Найти</Button>
-              <Button type="button" variant="outline" onClick={() => { setSearchText(""); setQuery(""); setHistoryTask(undefined); }}>История</Button>
+              <Button type="button" variant="outline" onClick={() => { setSearchText(""); setQuery(""); setHistoryTask(undefined); setHistoryPages([]); }}>История</Button>
             </form>
             {searchError ? <p role="alert" className="text-danger">Не удалось получить подтверждённый опыт проекта.</p> : results === null
               ? <p role="status" className="text-text-muted">Загрузка опыта…</p> : results.length === 0
@@ -165,6 +171,10 @@ function App() {
                 {record.relevance !== null && <p className="text-xs text-text-muted mt-2">Совпадение по {record.matches.length ? record.matches.map(field => fields[field] ?? field).join(", ") : "содержанию результата"}</p>}
                 <div className="experience-meta mt-3"><span>{record.note.component}</span><a href={record.source_url}>Источник {record.task_key}</a></div>
               </li>)}</ul>}
+            {!query && (historyPages.length > 0 || nextCursor) && <div className="flex justify-between gap-2 mt-4">
+              <Button variant="outline" disabled={!historyPages.length} onClick={() => setHistoryPages(pages => pages.slice(0, -1))}>Предыдущая</Button>
+              <Button variant="outline" disabled={!nextCursor} onClick={() => { if (nextCursor) setHistoryPages(pages => [...pages, nextCursor]); }}>Следующая</Button>
+            </div>}
           </section>}
         </div>}
     </main>

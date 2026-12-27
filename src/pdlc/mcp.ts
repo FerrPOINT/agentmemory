@@ -8,7 +8,7 @@ import { requireCurrent, requireService } from "./service-auth.js";
 import { readJsonBody } from "./request.js";
 import { lookupExperience, experienceRequest } from "./experience.js";
 
-const input = experienceRequest.extend({ task: z.uuid() }).omit({ historyTask: true });
+const input = experienceRequest.extend({ task: z.uuid() }).omit({ historyTask: true, historyCursor: true });
 const name = "project_experience_search";
 export async function handlePdlcMcp(config: PdlcConfig, sdk: Pick<IIIClient, "trigger">, req: IncomingMessage, res: ServerResponse) {
   const actor = await requireService(config, req, "task-tracker:read");

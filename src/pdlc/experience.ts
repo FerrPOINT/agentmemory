@@ -20,9 +20,10 @@ const experience = z.strictObject({
 export type Experience = z.infer<typeof experience>;
 const ownerPage = z.strictObject({ tracker_instance_id: z.string().min(1).max(128), project_id: z.uuid(),
   records: z.array(experience).max(100), next_after: z.uuid().nullable() });
+const historyCursor = z.strictObject({ accepted_at: timestamp, comment_id: z.uuid() });
 export const experienceRequest = z.strictObject({
   project: z.uuid(), task: z.uuid().optional(), query: z.string().max(512).default(""),
-  historyTask: z.uuid().optional(), limit: z.number().int().min(1).max(30).default(10),
+  historyTask: z.uuid().optional(), historyCursor: historyCursor.optional(), limit: z.number().int().min(1).max(30).default(10),
 });
 export type ExperienceRequest = z.infer<typeof experienceRequest>;
 type Corpus = { instance: string; project: string; records: Experience[] };
@@ -68,7 +69,10 @@ export function rankExperience(records: Experience[], request: ExperienceRequest
   const eligible = request.historyTask
     ? records.filter(record => record.task_id === request.historyTask)
     : records.filter(record => record.task_id !== request.task);
-  if (!request.query.trim()) return eligible.sort((a, b) => version(b.accepted_at).localeCompare(version(a.accepted_at)) || a.comment_id.localeCompare(b.comment_id))
+  const cursor = request.historyCursor;
+  if (!request.query.trim()) return eligible.filter(record => !cursor || version(record.accepted_at) < version(cursor.accepted_at) ||
+    (version(record.accepted_at) === version(cursor.accepted_at) && record.comment_id > cursor.comment_id))
+    .sort((a, b) => version(b.accepted_at).localeCompare(version(a.accepted_at)) || a.comment_id.localeCompare(b.comment_id))
     .slice(0, request.limit).map(record => ({ ...record, relevance: null, matches: [] as string[] }));
   const byId = new Map(eligible.map(record => [record.comment_id, record]));
   const index = new EvidenceIndex(eligible.map(record => ({ id: record.comment_id,
@@ -115,19 +119,29 @@ export function registerExperience(sdk: IIIClient, kv: StateKV) {
           }
         }
       }
-      return operation.request ? { records: rankExperience(verified, operation.request) } : { stored: verified.length };
+      if (!operation.request) return { stored: verified.length };
+      const request = operation.request;
+      const chronological = !request.query.trim();
+      const ranked = rankExperience(verified, { ...request, limit: request.limit + (chronological ? 1 : 0) });
+      const pageRecords = ranked.slice(0, request.limit);
+      const last = pageRecords.at(-1);
+      const next_cursor = chronological && ranked.length > request.limit && last
+        ? { accepted_at: last.accepted_at, comment_id: last.comment_id } : null;
+      return { records: pageRecords, next_cursor };
     });
   });
 }
 
 export async function lookupExperience(config: PdlcConfig, sdk: Pick<IIIClient, "trigger">, token: string, input: ExperienceRequest) {
+  if (input.historyCursor && input.query.trim()) throw new AdmissionError(400, "History cursor requires chronological results");
   const corpus = await readAuthorizedExperience(config, token, input.project, input.task);
   const result = await sdk.trigger({ function_id: experienceFunction, payload: { corpus, request: input } });
-  const response = z.strictObject({ records: z.array(experience.extend({ relevance: z.number().nullable(), matches: z.array(z.string()) })).max(30) }).parse(result);
+  const response = z.strictObject({ records: z.array(experience.extend({ relevance: z.number().nullable(), matches: z.array(z.string()) })).max(30),
+    next_cursor: historyCursor.nullable() }).parse(result);
   const records = response.records.map(record => ({ ...record,
     source_url: new URL(`/tracker/issues/${record.task_key}#comment-${record.comment_id}`, config.publicOrigin).href,
   }));
-  return { tracker_instance_id: corpus.instance, project_id: corpus.project, records };
+  return { tracker_instance_id: corpus.instance, project_id: corpus.project, records, next_cursor: response.next_cursor };
 }
 
 const directoryPage = z.strictObject({ contract_version: z.literal(1), tracker_instance_id: z.string().min(1),
