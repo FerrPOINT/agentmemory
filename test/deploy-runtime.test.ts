@@ -23,6 +23,7 @@ describe("deployment entrypoint", () => {
     const program = entrypoint.split("node <<'NODE'\n")[1].split("\nNODE")[0]
       .replace('"/opt/agentmemory/worker-compose.yaml"', JSON.stringify(resolve("deploy/runtime/worker-compose.yaml")))
       .replace('"/opt/agentmemory/node_modules/yaml"', JSON.stringify(require.resolve("yaml")))
+      .replaceAll(/if \(process\.getuid\(\) === 0\) fs\.chownSync\([^;]+\);/g, "")
       .replaceAll(/fs\.chownSync\([^;]+\);/g, "");
     for (const backend of ["", "redis"]) {
       execFileSync(process.execPath, ["-e", program], { env: {
@@ -46,11 +47,11 @@ describe("deployment entrypoint", () => {
     }
   });
 
-  it.each([false, true])("migrates the legacy file without overriding an explicit secret (%s)", (explicit) => {
+  it.each([[false, 0], [true, 0], [false, 1000], [true, 1000]])("migrates the legacy file without overriding an explicit secret (%s, container uid %s)", (explicit, uid) => {
     const root = fixture();
     writeFileSync(join(root, ".hmac"), "legacy-fixture\n");
     const prefix = entrypoint.split("# The former Docker runtime")[0];
-    const script = `chown() { :; }\n${prefix}\nexec node --import tsx --input-type=module -e 'import { ensureServerSecret } from "./src/secret-store.ts"; const result = ensureServerSecret(); if(result.secret !== process.env.EXPECTED_SECRET) process.exit(1);'`;
+    const script = `id() { printf '%s\\n' '${uid}'; }\nchown() { :; }\n${prefix}\nexec node --import tsx --input-type=module -e 'import { ensureServerSecret } from "./src/secret-store.ts"; const result = ensureServerSecret(); if(result.secret !== process.env.EXPECTED_SECRET) process.exit(1);'`;
     execFileSync("sh", ["-c", script], { env: {
       PATH: process.env.PATH, HOME: join(root, "home"), USERPROFILE: join(root, "home"),
       AGENTMEMORY_DATA_DIR: root, AGENTMEMORY_SECRET: explicit ? "operator-fixture" : "",

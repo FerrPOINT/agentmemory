@@ -135,6 +135,9 @@ import { registerViewerSse } from "./triggers/viewer-sse.js";
 import { registerMcpEndpoints, registerWorkspaceMcp } from "./mcp/server.js";
 import { getAllTools } from "./mcp/tools-registry.js";
 import { startViewerServer } from "./viewer/server.js";
+import { pdlcConfig } from "./pdlc/config.js";
+import { registerSkillPackages } from "./pdlc/skill-package.js";
+import { registerExperience, startExperienceSync } from "./pdlc/experience.js";
 import { MetricsStore } from "./eval/metrics-store.js";
 import { DedupMap } from "./functions/dedup.js";
 import { registerHealthMonitor } from "./health/monitor.js";
@@ -213,6 +216,7 @@ async function main() {
   // Fold ~/.agentmemory/.env into process.env before anything reads config
   // or raw process.env. Only-if-unset, so real process.env still wins.
   hydrateProcessEnvFromFile();
+  const platformConfig = pdlcConfig(); // Reject incomplete platform configuration before starting workers.
 
   const config = loadConfig();
   const embeddingConfig = loadEmbeddingConfig();
@@ -396,6 +400,10 @@ async function main() {
   }
 
   registerWorkspaceFunction(sdk, kv);
+  if (platformConfig) {
+    registerSkillPackages(sdk, kv);
+    registerExperience(sdk, kv);
+  }
   if (teamConfig) {
     registerTeamFunction(sdk, kv, teamConfig);
     bootLog(
@@ -695,7 +703,7 @@ async function main() {
     `MCP surface (opt-in via \`npx @agentmemory/mcp\`): ${getAllTools().length} tools · 6 resources · 3 prompts`,
   );
 
-  void (async () => {
+  if (!platformConfig) void (async () => {
     try {
       const drained = await capture.drainLocalSpool();
       const delivered = drained.reduce((n, r) => n + r.delivered, 0);
@@ -715,6 +723,7 @@ async function main() {
     capture.start();
   })();
 
+  const stopExperienceSync = platformConfig ? startExperienceSync(platformConfig, sdk) : () => {};
   const viewerServer = startViewerServer(
     config.viewerPort,
     kv,
@@ -841,6 +850,7 @@ async function main() {
   }
 
   const shutdown = async () => {
+    stopExperienceSync();
     console.log(`\n[agentmemory] Shutting down...`);
     for (let i = 0; i < unreleasedSupersededRevisions.length; ) {
       const held = unreleasedSupersededRevisions[i];

@@ -18,7 +18,7 @@
     "entire-agentmemory": "bin/entire-agentmemory.mjs"
   },
   "scripts": {
-    "build": "tsdown && node scripts/copy-assets.mjs && node scripts/build-mcp-app.mjs",
+    "build": "tsdown && node scripts/copy-assets.mjs && node scripts/build-mcp-app.mjs && npm run build:pdlc-viewer",
     "typecheck": "tsc --noEmit --project tsconfig.json",
     "typecheck:hooks": "tsc --noEmit --project tsconfig.hooks.json",
     "dev": "tsx src/index.ts",
@@ -80,7 +80,8 @@
     "eval:skills": "node plugin/skills/write-agentmemory-skill/evaluate.mjs",
     "eval:check": "tsc --noEmit --project tsconfig.eval.json && vitest run test/eval-compare.test.ts test/eval-evidence.test.ts test/eval-multi-hop.test.ts test/eval-recall-pack.test.ts test/eval-conversation.test.ts test/eval-evidence-runners.test.ts test/eval-skills.test.ts test/eval-adapters.test.ts test/eval-integrity.test.ts test/eval-qa.test.ts test/eval-personamem.test.ts test/eval-memoryagentbench.test.ts test/eval-dolphinbench.test.ts test/eval-atmbench.test.ts test/eval-enterpriseragbench.test.ts test/eval-workspace.test.ts",
     "prepack": "node scripts/plugins/prepare-native.mjs",
-    "plugin:pack:openclaw": "node scripts/plugins/prepare-native.mjs && node -e \"require('node:fs').mkdirSync('dist/plugins', { recursive: true })\" && npm pack ./integrations/openclaw --pack-destination dist/plugins"
+    "plugin:pack:openclaw": "node scripts/plugins/prepare-native.mjs && node -e \"require('node:fs').mkdirSync('dist/plugins', { recursive: true })\" && npm pack ./integrations/openclaw --pack-destination dist/plugins",
+    "build:pdlc-viewer": "node scripts/build-pdlc-viewer.mjs"
   },
   "keywords": [
     "ai",
@@ -133,7 +134,16 @@
     "picocolors": "^1.1.1",
     "zod": "^4.0.0",
     "yaml": "^2.8.1",
-    "json5": "^2.2.3"
+    "json5": "^2.2.3",
+    "@pdlc/ui": "https://raw.githubusercontent.com/FerrPOINT/open-design/05e2888dc8cd160dcd16365918d5ce18f10ff254/vendor/pdlc-ui-0.3.0-e0c69e3615f6.tgz",
+    "jose": "6.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "i18next": "26.7.2",
+    "react-i18next": "16.6.6",
+    "react-router": "8.5.4",
+    "zustand": "5.1.0",
+    "sonner": "2.0.8"
   },
   "optionalDependencies": {
     "@huggingface/transformers": "^4.2.0",
@@ -155,7 +165,12 @@
     "typebox": "^1.4.3",
     "typescript": "^6.0.3",
     "vitest": "^4.1.6",
-    "ws": "^8.21.0"
+    "ws": "^8.21.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "4.2.1",
+    "@tailwindcss/postcss": "4.2.1",
+    "postcss": "8.5.32"
   },
   "overrides": {
     "qs": "^6.15.2",

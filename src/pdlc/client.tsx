@@ -1,0 +1,184 @@
+import { createRoot } from "react-dom/client";
+import { useEffect, useRef, useState } from "react";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { pdlcLocales } from "@pdlc/ui/i18n";
+import { PlatformProvider, ThemeProvider } from "@pdlc/ui/lib";
+import {
+  Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+  PlatformHeader, PlatformMark, PlatformServicesProvider, ThemeMenuItems, UserAvatar,
+} from "@pdlc/ui/ui";
+import { z } from "zod";
+
+const root = document.getElementById("pdlc-root")!;
+const basePath = root.dataset.basePath!;
+const labels = createInstance();
+void labels.init({
+  lng: "ru", fallbackLng: "ru", resources: { ru: { translation: pdlcLocales.ru } },
+  initAsync: false, interpolation: { escapeValue: false },
+});
+const accountShape = z.object({ id: z.string(), name: z.string(), email: z.string(), avatarPng: z.string().nullable() });
+const projectShape = z.object({ projects: z.array(z.object({ id: z.string(), key: z.string(), name: z.string() })) });
+type Account = z.infer<typeof accountShape>;
+type Projects = z.infer<typeof projectShape>["projects"];
+const cursorShape = z.object({ accepted_at: z.string(), comment_id: z.uuid() });
+type HistoryCursor = z.infer<typeof cursorShape>;
+const resultShape = z.object({ records: z.array(z.object({
+  comment_id: z.string(), task_key: z.string(), stage: z.string(), next_stage: z.string().nullable(), role: z.string(), outcome: z.string(),
+  source_url: z.url().refine(value => new URL(value).origin === location.origin),
+  accepted_at: z.string(), relevance: z.number().nullable(), matches: z.array(z.string()),
+  note: z.object({ kind: z.enum(["observation", "hypothesis", "confirmed_decision"]), summary: z.string(), conditions: z.string(), component: z.string() }),
+})), next_cursor: cursorShape.nullable() });
+type Results = z.infer<typeof resultShape>["records"];
+const fields: Record<string, string> = { summary: "вывод", conditions: "условия", component: "компонент", stage: "стадия", outcome: "результат" };
+const kinds = { observation: "Наблюдение", hypothesis: "Гипотеза", confirmed_decision: "Подтверждённое решение" };
+
+
+async function owner(path: string, signal?: AbortSignal): Promise<unknown> {
+  const response = await fetch(basePath + "/api/pdlc/" + path, { cache: "no-store", signal });
+  if (path === "session" && (response.status === 401 || response.status === 403)) {
+    document.body.hidden = true;
+    location.assign(basePath + "/");
+    throw new Error("Access denied");
+  }
+  if (!response.ok) throw new Error("PDLC service unavailable");
+  return response.json();
+}
+
+function Header({ account }: { account: Account | null }) {
+  const form = useRef<HTMLFormElement>(null);
+  return <PlatformHeader
+    currentServiceKey="agentmemory"
+    leading={<a href={basePath + "/"} aria-label="PDLC AgentMemory" className="shrink-0"><PlatformMark size="shell" withName={false} /></a>}
+    actions={<DropdownMenu modal={false}>
+      <form ref={form} action={basePath + "/sso/logout"} method="post" hidden />
+      <DropdownMenuTrigger asChild>
+        <Button size="icon" variant="ghost" aria-label="Аккаунт">
+          {account?.avatarPng
+            ? <img className="h-8 w-8 rounded-full object-cover" alt={account.name} src={"data:image/png;base64," + account.avatarPng} />
+            : account ? <UserAvatar name={account.name} userId={account.id} size="md" /> : null}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        {account && <div className="px-2 py-1.5"><div className="font-medium">{account.name}</div><div className="text-xs text-text-muted">{account.email}</div></div>}
+        <ThemeMenuItems />
+        <DropdownMenuItem onSelect={() => form.current?.requestSubmit()}>Выйти</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>}
+  />;
+}
+
+function App() {
+  const [account, setAccount] = useState<Account | null>(null);
+  const [projects, setProjects] = useState<Projects | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const params = new URLSearchParams(location.search);
+  const [selected, setSelected] = useState<string>(params.get("project") ?? "");
+  const [historyTask, setHistoryTask] = useState<string | undefined>(() => {
+    const result = z.uuid().safeParse(params.get("task"));
+    return result.success ? result.data : undefined;
+  });
+  const [searchText, setSearchText] = useState("");
+  const [query, setQuery] = useState("");
+  const [historyPages, setHistoryPages] = useState<HistoryCursor[]>([]);
+  const [nextCursor, setNextCursor] = useState<HistoryCursor | null>(null);
+  const [results, setResults] = useState<Results | null>(null);
+  const [searchError, setSearchError] = useState(false);
+  const project = projects?.find(item => item.id === selected || (!selected && item.key === params.get("project_key")));
+  const selectedProjectId = project?.id;
+  const cursor = historyPages.at(-1);
+
+  useEffect(() => {
+    setResults(null);
+    setSearchError(false);
+    setNextCursor(null);
+    if (!project || !account) return;
+    let controller: AbortController | null = null;
+    const load = () => {
+      if (controller || document.visibilityState !== "visible") return;
+      const current = new AbortController();
+      controller = current;
+      void fetch(basePath + "/api/pdlc/experience", {
+        method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: project.id, query, historyTask, historyCursor: cursor, limit: 20 }),
+        signal: AbortSignal.any([current.signal, AbortSignal.timeout(25000)]),
+      }).then(async response => {
+        if (!response.ok) throw new Error("Experience unavailable");
+        return resultShape.parse(await response.json());
+      }).then(page => { if (!current.signal.aborted) { setResults(page.records); setNextCursor(page.next_cursor); setSearchError(false); } })
+        .catch(() => { if (!current.signal.aborted) { setResults(null); setNextCursor(null); setSearchError(true); } })
+        .finally(() => { if (controller === current) controller = null; });
+    };
+    load();
+    const timer = window.setInterval(load, 30000);
+    document.addEventListener("visibilitychange", load);
+    return () => { controller?.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", load); };
+  }, [selectedProjectId, account?.id, query, historyTask, cursor]);
+  useEffect(() => {
+    let current: AbortController | null = null;
+    const load = () => {
+      if (current || document.visibilityState !== "visible") return;
+      const request = new AbortController();
+      current = request;
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(6000)]);
+      void Promise.all([owner("session", signal), owner("projects", signal)])
+        .then(([session, list]) => {
+          if (request.signal.aborted) return;
+          setAccount(accountShape.parse(session));
+          setProjects(projectShape.parse(list).projects);
+          setError(null);
+        })
+        .catch(() => {
+          if (!request.signal.aborted) {
+            setAccount(null);
+            setProjects(null);
+            setError("Не удалось подтвердить доступ к проектам PDLC.");
+          }
+        })
+        .finally(() => { if (current === request) current = null; });
+    };
+    load();
+    const timer = window.setInterval(load, 30000);
+    window.addEventListener("pageshow", load);
+    document.addEventListener("visibilitychange", load);
+    return () => { current?.abort(); clearInterval(timer); window.removeEventListener("pageshow", load); document.removeEventListener("visibilitychange", load); };
+  }, []);
+  return <>
+    <Header account={account} />
+    <main className="pdlc-main">
+      <h1 className="text-2xl font-semibold">AgentMemory</h1>
+      <h2 className="text-lg font-medium mt-6">Доступные проекты</h2>
+      {error ? <p role="alert" className="text-danger mt-3">{error}</p> : projects === null
+        ? <p role="status" className="text-text-muted mt-3">Загрузка проектов…</p>
+        : projects.length === 0 ? <p className="text-text-muted mt-3">Нет доступных проектов.</p>
+        : <div className="pdlc-layout">
+          <ul className="project-list">{projects.map(item => <li key={item.id}><button type="button" aria-pressed={selectedProjectId === item.id}
+            onClick={() => { setSelected(item.id); setHistoryTask(undefined); setHistoryPages([]); setResults(null); setSearchError(false); }}><span className="project-key">{item.key}</span><span>{item.name}</span></button></li>)}</ul>
+          {project && account && <section className="experience-panel">
+            <h2 className="text-lg font-medium">Опыт проекта · {project.name}{historyTask ? " · задача" : ""}</h2>
+            <form className="experience-search" onSubmit={event => { event.preventDefault(); setHistoryPages([]); setQuery(searchText.trim()); }}>
+              <input aria-label="Поиск опыта" placeholder="Решение, ошибка или компонент" value={searchText} onChange={event => setSearchText(event.target.value)} maxLength={512} />
+              <Button type="submit">Найти</Button>
+              <Button type="button" variant="outline" onClick={() => { setSearchText(""); setQuery(""); setHistoryTask(undefined); setHistoryPages([]); }}>История</Button>
+            </form>
+            {searchError ? <p role="alert" className="text-danger">Не удалось получить подтверждённый опыт проекта.</p> : results === null
+              ? <p role="status" className="text-text-muted">Загрузка опыта…</p> : results.length === 0
+              ? <p className="text-text-muted">Нет подходящих записей.</p>
+              : <ul className="experience-list">{results.map(record => <li key={record.comment_id}>
+                <div className="experience-meta"><span>{kinds[record.note.kind]}</span><span>{record.stage}{record.next_stage && record.next_stage !== record.stage ? " → " + record.next_stage : ""} · {record.role}</span><time dateTime={record.accepted_at}>{new Date(record.accepted_at).toLocaleDateString("ru-RU")}</time></div>
+                <h3 className="font-medium">{record.note.summary}</h3>
+                <p className="text-text-muted mt-2">{record.note.conditions}</p>
+                {record.relevance !== null && <p className="text-xs text-text-muted mt-2">Совпадение по {record.matches.length ? record.matches.map(field => fields[field] ?? field).join(", ") : "содержанию результата"}</p>}
+                <div className="experience-meta mt-3"><span>{record.note.component}</span><a href={record.source_url}>Источник {record.task_key}</a></div>
+              </li>)}</ul>}
+            {!query && (historyPages.length > 0 || nextCursor) && <div className="flex justify-between gap-2 mt-4">
+              <Button variant="outline" disabled={!historyPages.length} onClick={() => setHistoryPages(pages => pages.slice(0, -1))}>Предыдущая</Button>
+              <Button variant="outline" disabled={!nextCursor} onClick={() => { if (nextCursor) setHistoryPages(pages => [...pages, nextCursor]); }}>Следующая</Button>
+            </div>}
+          </section>}
+        </div>}
+    </main>
+  </>;
+}
+
+createRoot(root).render(<I18nextProvider i18n={labels}><ThemeProvider><PlatformProvider configUrl={basePath + "/api/pdlc/branding"} serviceName="AgentMemory"><PlatformServicesProvider catalogUrl={basePath + "/api/pdlc/catalog"}><App /></PlatformServicesProvider></PlatformProvider></ThemeProvider></I18nextProvider>);

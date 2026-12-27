@@ -33,6 +33,7 @@ export const KV = {
   semantic: "mem:semantic",
   procedural: "mem:procedural",
   workspace: (id: string) => `mem:workspace:${id}`,
+  pdlcSkills: "mem:pdlc:skills",
   workspaceJobs: (scope: string) => `${scope}:jobs`,
   teamShared: (teamId: string) => `mem:team:${teamId}:shared`,
   teamUsers: (teamId: string, userId: string) =>
