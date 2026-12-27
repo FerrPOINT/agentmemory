@@ -61,7 +61,7 @@ The first production sync is bounded by the activation timestamp and the dedicat
 ```sh
 npm run build:pdlc-viewer
 npm run typecheck
-npx vitest run test/pdlc-auth.test.ts test/pdlc-experience.test.ts test/pdlc-skill-package.test.ts test/viewer-host.test.ts test/viewer-security.test.ts test/viewer-proxy-body.test.ts test/viewer-sse-proxy.test.ts
+npx vitest run test/pdlc-auth.test.ts test/pdlc-experience.test.ts test/pdlc-skill-package.test.ts test/viewer-host.test.ts test/viewer-security.test.ts test/viewer-proxy-body.test.ts test/viewer-sse-proxy.test.ts test/deploy-runtime.test.ts
 ```
 
 The HTTP test exercises the actual viewer entry point with a local Central Auth fixture: state and PKCE, JWT verification, secure cookie flags, permitted and denied admission, filtered catalog, revocation on the next request, rejection of the privileged upstream API and same-origin logout. Scoped projection tests cover authorization before ranking, exact retries, corrections at sub-millisecond precision, tombstones and late replay. Production registration, live SSO, real source-owner readback and Kubernetes acceptance must be verified against the installed image.

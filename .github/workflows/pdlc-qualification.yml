@@ -31,7 +31,7 @@ jobs:
           npm install --no-audit --no-fund
           npm run typecheck
           npm run build:pdlc-viewer
-          npx vitest run test/pdlc-auth.test.ts test/pdlc-experience.test.ts test/pdlc-skill-package.test.ts test/viewer-host.test.ts test/viewer-security.test.ts test/viewer-proxy-body.test.ts test/viewer-sse-proxy.test.ts
+          npx vitest run test/pdlc-auth.test.ts test/pdlc-experience.test.ts test/pdlc-skill-package.test.ts test/viewer-host.test.ts test/viewer-security.test.ts test/viewer-proxy-body.test.ts test/viewer-sse-proxy.test.ts test/deploy-runtime.test.ts
           docker compose config --quiet
       - name: Build exact candidate
         run: docker build --file deploy/Dockerfile --build-arg SOURCE_REVISION="$(git rev-parse HEAD)" --tag agentmemory-pdlc-qualification .
