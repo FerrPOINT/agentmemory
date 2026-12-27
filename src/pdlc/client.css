@@ -1,0 +1,11 @@
+@import "tailwindcss";
+@import "@pdlc/ui/tokens.css";
+@source "../../node_modules/@pdlc/ui/src";
+@source "./client.tsx";
+html, body { min-height: 100%; }
+body { margin: 0; font-family: var(--base-font-sans), system-ui, sans-serif; background: var(--color-background); color: var(--color-text-primary); }
+.pdlc-main { max-width: 72rem; margin: auto; padding: 2rem 1.5rem; }
+.project-list { list-style: none; margin: 1rem 0 0; padding: 0; border: 1px solid var(--color-border); border-radius: var(--base-radius-card); }
+.project-list li { display: flex; align-items: center; gap: 1rem; padding: 1rem; }
+.project-list li + li { border-top: 1px solid var(--color-border); }
+.project-key { color: var(--color-text-muted); min-width: 8rem; font-size: .875rem; }

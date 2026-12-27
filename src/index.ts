@@ -135,6 +135,7 @@ import { registerViewerSse } from "./triggers/viewer-sse.js";
 import { registerMcpEndpoints, registerWorkspaceMcp } from "./mcp/server.js";
 import { getAllTools } from "./mcp/tools-registry.js";
 import { startViewerServer } from "./viewer/server.js";
+import { pdlcConfig } from "./pdlc/config.js";
 import { MetricsStore } from "./eval/metrics-store.js";
 import { DedupMap } from "./functions/dedup.js";
 import { registerHealthMonitor } from "./health/monitor.js";
@@ -213,6 +214,7 @@ async function main() {
   // Fold ~/.agentmemory/.env into process.env before anything reads config
   // or raw process.env. Only-if-unset, so real process.env still wins.
   hydrateProcessEnvFromFile();
+  pdlcConfig(); // Reject incomplete platform configuration before starting workers.
 
   const config = loadConfig();
   const embeddingConfig = loadEmbeddingConfig();

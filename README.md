@@ -133,6 +133,8 @@ AgentMemory captures coding sessions, makes decisions and fixes searchable, and 
 - **Continue:** retrieve project history, lessons and session handoffs from another agent.
 - **Inspect:** browse, edit, export and forget memories in the live viewer.
 
+FerrPOINT platform integration: [PDLC Central Auth and application shell](docs/pdlc-integration.md).
+
 ## Install
 
 Requirements:

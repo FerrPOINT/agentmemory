@@ -104,6 +104,13 @@ fs.chownSync(tracesDir, 1000, 1000);
 fs.chmodSync(tracesDir, 0o700);
 const compose = parseDocument(input);
 if (compose.errors.length) throw compose.errors[0];
+const pdlcFields = ["PDLC_AUTH_ISSUER", "PDLC_AUTH_INTERNAL_ORIGIN", "PDLC_PUBLIC_ORIGIN",
+  "PDLC_ADMIN_INTERNAL_ORIGIN", "PDLC_TRACKER_INTERNAL_ORIGIN", "PDLC_OIDC_CLIENT_ID",
+  "PDLC_SESSION_KEY", "PDLC_BASE_PATH"];
+if (process.env.PDLC_MODE || pdlcFields.some(key => process.env[key])) {
+  if (process.env.PDLC_MODE !== "1") throw new Error("PDLC_MODE=1 is required for PDLC configuration");
+  compose.setIn(["containers", "http", "config_override", "host"], "127.0.0.1");
+}
 // An empty Compose default would shadow a tokenizer set in the daemon's .env.
 if (!process.env.AGENTMEMORY_EVIDENCE_TOKENIZER_DIR) {
   compose.deleteIn(["containers", "agentmemory", "environment", "AGENTMEMORY_EVIDENCE_TOKENIZER_DIR"]);
