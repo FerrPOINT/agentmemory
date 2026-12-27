@@ -10,7 +10,7 @@ import type { PdlcConfig } from "./config.js";
 const timestamp = z.iso.datetime();
 const experience = z.strictObject({
   comment_id: z.uuid(), task_id: z.uuid(), task_key: z.string().regex(/^[A-Z][A-Z0-9_-]*-[0-9]+$/),
-  stage: z.string().min(1), role: z.string().min(1), author_subject: z.string().min(1),
+  stage: z.string().min(1), next_stage: z.string().nullable(), role: z.string().min(1), author_subject: z.string().min(1),
   source_kind: z.enum(["delivery", "requirements", "manual"]), source_id: z.string().min(1),
   previous_result_id: z.uuid().nullable(), outcome: z.string(), accepted_at: timestamp, updated_at: timestamp,
   source_sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -70,7 +70,7 @@ export function rankExperience(records: Experience[], request: ExperienceRequest
     .slice(0, request.limit).map(record => ({ ...record, relevance: null }));
   const byId = new Map(eligible.map(record => [record.comment_id, record]));
   const index = new EvidenceIndex(eligible.map(record => ({ id: record.comment_id,
-    content: [record.note.summary, record.note.conditions, record.note.component, record.stage, record.outcome].join("\n") })));
+    content: [record.note.summary, record.note.conditions, record.note.component, record.stage, record.next_stage ?? "", record.outcome].join("\n") })));
   return index.search(request.query, request.limit).map(result => ({ ...byId.get(result.id)!, relevance: result.score }));
 }
 

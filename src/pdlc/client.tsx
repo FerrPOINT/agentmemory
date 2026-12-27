@@ -22,7 +22,7 @@ const projectShape = z.object({ projects: z.array(z.object({ id: z.string(), key
 type Account = z.infer<typeof accountShape>;
 type Projects = z.infer<typeof projectShape>["projects"];
 const resultShape = z.object({ records: z.array(z.object({
-  comment_id: z.string(), task_key: z.string(), stage: z.string(), role: z.string(), outcome: z.string(),
+  comment_id: z.string(), task_key: z.string(), stage: z.string(), next_stage: z.string().nullable(), role: z.string(), outcome: z.string(),
   accepted_at: z.string(), relevance: z.number().nullable(),
   note: z.object({ kind: z.enum(["observation", "hypothesis", "confirmed_decision"]), summary: z.string(), conditions: z.string(), component: z.string() }),
 })) });
@@ -157,7 +157,7 @@ function App() {
               ? <p role="status" className="text-text-muted">Загрузка опыта…</p> : results.length === 0
               ? <p className="text-text-muted">Нет подходящих записей.</p>
               : <ul className="experience-list">{results.map(record => <li key={record.comment_id}>
-                <div className="experience-meta"><span>{kinds[record.note.kind]}</span><span>{record.stage} · {record.role}</span><time dateTime={record.accepted_at}>{new Date(record.accepted_at).toLocaleDateString("ru-RU")}</time></div>
+                <div className="experience-meta"><span>{kinds[record.note.kind]}</span><span>{record.stage}{record.next_stage && record.next_stage !== record.stage ? " → " + record.next_stage : ""} · {record.role}</span><time dateTime={record.accepted_at}>{new Date(record.accepted_at).toLocaleDateString("ru-RU")}</time></div>
                 <h3 className="font-medium">{record.note.summary}</h3>
                 <p className="text-text-muted mt-2">{record.note.conditions}</p>
                 <div className="experience-meta mt-3"><span>{record.note.component}</span><a href={"/tracker/issues/" + encodeURIComponent(record.task_key) + "#comment-" + encodeURIComponent(record.comment_id)}>Источник {record.task_key}</a></div>

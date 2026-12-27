@@ -9,7 +9,7 @@ const b = "9e317f99-1028-4656-8ca6-1468af778049";
 const initial = "2026-12-27T06:00:00.123456Z";
 const changed = "2026-12-27T06:00:00.123457Z";
 function record(id: string, summary: string, updated_at = initial): Experience {
-  return { comment_id: id, task_id: taskId, task_key: "PDLC-TASK-112", stage: "Testing", role: "tester", author_subject: project,
+  return { comment_id: id, task_id: taskId, task_key: "PDLC-TASK-112", stage: "Testing", next_stage: "Development", role: "tester", author_subject: project,
     source_kind: "delivery", source_id: id, previous_result_id: null, outcome: "rework", accepted_at: initial, updated_at,
     source_sha256: updated_at === initial ? "a".repeat(64) : "b".repeat(64),
     note: { kind: "observation", summary, conditions: "Lost network response", component: "tracker" } };
