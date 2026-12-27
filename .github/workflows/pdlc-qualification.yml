@@ -28,6 +28,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -35,10 +36,11 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run typecheck
+          npm run build:pdlc-viewer
           npx vitest run test/pdlc-auth.test.ts test/pdlc-experience.test.ts test/pdlc-skill-package.test.ts test/viewer-host.test.ts test/viewer-security.test.ts test/viewer-proxy-body.test.ts test/viewer-sse-proxy.test.ts
           docker compose config --quiet
       - name: Build exact candidate
-        run: docker build --file deploy/Dockerfile --build-arg SOURCE_REVISION="$GITHUB_SHA" --tag agentmemory-pdlc-qualification .
+        run: docker build --file deploy/Dockerfile --build-arg SOURCE_REVISION="$(git rev-parse HEAD)" --tag agentmemory-pdlc-qualification .
       - name: Verify offline non-root runtime and restart
         shell: bash
         run: |
@@ -49,6 +51,7 @@ jobs:
             -c 'chown 1000:1000 /data'
           docker run --detach --name agentmemory-pdlc-qualification --network none \
             --user 1000:1000 --read-only --tmpfs /tmp:rw,size=256m --cap-drop ALL \
+            --memory 1536m --cpus 1.5 \
             --volume agentmemory-pdlc-qualification-data:/data \
             --env PDLC_MODE=1 --env PDLC_AUTH_ISSUER=https://pdlc.test \
             --env PDLC_PUBLIC_ORIGIN=https://pdlc.test \
@@ -71,8 +74,8 @@ jobs:
             return 1
           }
           probe
-          docker exec agentmemory-pdlc-qualification node -e 'fetch("http://127.0.0.1:3113/memory/api/pdlc/experience",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(r=>process.exit(r.status===400||r.status===403||r.status===401?0:1)).catch(()=>process.exit(1))'
-          test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' agentmemory-pdlc-qualification)" = "$GITHUB_SHA"
+          docker exec agentmemory-pdlc-qualification node -e 'fetch("http://127.0.0.1:3113/memory/api/pdlc/experience",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project:"b830a9de-5c53-4d3c-99b7-b733fa462ac7"})}).then(r=>process.exit(r.status===403||r.status===401?0:1)).catch(()=>process.exit(1))'
+          test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' agentmemory-pdlc-qualification)" = "$(git rev-parse HEAD)"
           docker restart agentmemory-pdlc-qualification
           probe
       - name: Runtime diagnostics and fixture cleanup
