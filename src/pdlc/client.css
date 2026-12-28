@@ -13,8 +13,9 @@ body { margin: 0; font-family: var(--base-font-sans), system-ui, sans-serif; bac
 
 .pdlc-layout { display: grid; grid-template-columns: minmax(15rem, 23rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .experience-panel { min-width: 0; margin-top: 1rem; }
-.experience-search { display: flex; gap: .5rem; margin: 1rem 0; }
-.experience-search input { flex: 1; min-width: 0; border: 1px solid var(--color-border); border-radius: var(--base-radius-card); padding: .5rem .75rem; background: var(--color-background); }
+.experience-search { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+.experience-search input, .experience-search select { min-width: 0; border: 1px solid var(--color-border); border-radius: var(--base-radius-card); padding: .5rem .75rem; background: var(--color-background); }
+.experience-search input { flex: 1; }
 .experience-list { display: grid; gap: .75rem; padding: 0; list-style: none; }
 .experience-list li { border: 1px solid var(--color-border); border-radius: var(--base-radius-card); padding: 1rem; overflow-wrap: anywhere; }
 .experience-meta { display: flex; justify-content: space-between; gap: .75rem; flex-wrap: wrap; font-size: .875rem; color: var(--color-text-muted); margin-bottom: .5rem; }

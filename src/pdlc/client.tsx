@@ -9,6 +9,7 @@ import {
   PlatformHeader, PlatformMark, PlatformServicesProvider, ThemeMenuItems, UserAvatar,
 } from "@pdlc/ui/ui";
 import { z } from "zod";
+import { experienceFilters, experienceNote, experienceRole, experienceTopic } from "./experience-contract.js";
 
 const root = document.getElementById("pdlc-root")!;
 const basePath = root.dataset.basePath!;
@@ -25,13 +26,27 @@ const cursorShape = z.object({ accepted_at: z.string(), comment_id: z.uuid() });
 type HistoryCursor = z.infer<typeof cursorShape>;
 const resultShape = z.object({ records: z.array(z.object({
   comment_id: z.string(), task_key: z.string(), stage: z.string(), next_stage: z.string().nullable(), role: z.string(), outcome: z.string(),
+  source_kind: z.enum(["manual", "delivery", "requirements"]),
   source_url: z.url().refine(value => new URL(value).origin === location.origin),
   accepted_at: z.string(), relevance: z.number().nullable(), matches: z.array(z.string()),
-  note: z.object({ kind: z.enum(["observation", "hypothesis", "confirmed_decision"]), summary: z.string(), conditions: z.string(), component: z.string() }),
+  note: experienceNote,
 })), next_cursor: cursorShape.nullable() });
 type Results = z.infer<typeof resultShape>["records"];
-const fields: Record<string, string> = { summary: "вывод", conditions: "условия", component: "компонент", stage: "стадия", outcome: "результат" };
+type Filters = z.infer<typeof experienceFilters>;
+const fields: Record<string, string> = { summary: "вывод", reason: "обоснование", conditions: "условия", component: "компонент", profession: "профессия", current_stage: "текущая стадия" };
 const kinds = { observation: "Наблюдение", hypothesis: "Гипотеза", confirmed_decision: "Подтверждённое решение" };
+const sources = { manual: "Ручной результат", delivery: "Принятый результат SDLC", requirements: "Подтверждённые требования" };
+const topics: Record<z.infer<typeof experienceTopic>, string> = {
+  business_rule: "Бизнес-правило", domain_finding: "Предметная область",
+  architecture_decision: "Архитектурное решение", implementation_pattern: "Решение в реализации",
+  defect_resolution: "Причина и исправление дефекта", review_finding: "Вывод ревью",
+  regression: "Регрессия", operational_lesson: "Эксплуатация",
+};
+const roles: Record<z.infer<typeof experienceRole> | "human", string> = {
+  project_manager: "PM", analyst: "Аналитик", architect: "Архитектор", developer: "Разработчик",
+  reviewer: "Ревьюер", tester: "Тестировщик", devops: "DevOps", human: "Ручная работа",
+};
+const stages: Record<string, string> = { Draft: "Черновик", Backlog: "Бэклог", Analysis: "Анализ", Architecture: "Архитектура", Development: "Разработка", Rework: "Доработка", Review: "Ревью", Testing: "Тестирование", Deployment: "Развёртывание" };
 
 
 async function owner(path: string, signal?: AbortSignal): Promise<unknown> {
@@ -80,6 +95,8 @@ function App() {
   });
   const [searchText, setSearchText] = useState("");
   const [query, setQuery] = useState("");
+  const [draftFilters, setDraftFilters] = useState<Filters>({});
+  const [filters, setFilters] = useState<Filters>({});
   const [historyPages, setHistoryPages] = useState<HistoryCursor[]>([]);
   const [nextCursor, setNextCursor] = useState<HistoryCursor | null>(null);
   const [results, setResults] = useState<Results | null>(null);
@@ -100,7 +117,7 @@ function App() {
       controller = current;
       void fetch(basePath + "/api/pdlc/experience", {
         method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: project.id, query, historyTask, historyCursor: cursor, limit: 20 }),
+        body: JSON.stringify({ project: project.id, query, historyTask, historyCursor: cursor, filters, limit: 20 }),
         signal: AbortSignal.any([current.signal, AbortSignal.timeout(25000)]),
       }).then(async response => {
         if (!response.ok) throw new Error("Experience unavailable");
@@ -113,7 +130,7 @@ function App() {
     const timer = window.setInterval(load, 30000);
     document.addEventListener("visibilitychange", load);
     return () => { controller?.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", load); };
-  }, [selectedProjectId, account?.id, query, historyTask, cursor]);
+  }, [selectedProjectId, account?.id, query, historyTask, cursor, filters]);
   useEffect(() => {
     let current: AbortController | null = null;
     const load = () => {
@@ -156,20 +173,33 @@ function App() {
             onClick={() => { setSelected(item.id); setHistoryTask(undefined); setHistoryPages([]); setResults(null); setSearchError(false); }}><span className="project-key">{item.key}</span><span>{item.name}</span></button></li>)}</ul>
           {project && account && <section className="experience-panel">
             <h2 className="text-lg font-medium">Опыт проекта · {project.name}{historyTask ? " · задача" : ""}</h2>
-            <form className="experience-search" onSubmit={event => { event.preventDefault(); setHistoryPages([]); setQuery(searchText.trim()); }}>
+            <form className="experience-search" onSubmit={event => { event.preventDefault(); setHistoryPages([]); setQuery(searchText.trim()); setFilters(draftFilters); }}>
               <input aria-label="Поиск опыта" placeholder="Решение, ошибка или компонент" value={searchText} onChange={event => setSearchText(event.target.value)} maxLength={512} />
               <Button type="submit">Найти</Button>
-              <Button type="button" variant="outline" onClick={() => { setSearchText(""); setQuery(""); setHistoryTask(undefined); setHistoryPages([]); }}>История</Button>
+              <Button type="button" variant="outline" onClick={() => { setSearchText(""); setQuery(""); setDraftFilters({}); setFilters({}); setHistoryTask(undefined); setHistoryPages([]); }}>История</Button>
+              <div className="flex flex-wrap gap-2 w-full">
+                <select aria-label="Роль автора" value={draftFilters.role ?? ""} onChange={event => setDraftFilters(value => ({ ...value, role: (event.target.value || undefined) as Filters["role"] }))}>
+                  <option value="">Все роли</option>{Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <select aria-label="Стадия" value={draftFilters.stage ?? ""} onChange={event => setDraftFilters(value => ({ ...value, stage: event.target.value || undefined }))}>
+                  <option value="">Все стадии</option>{Object.entries(stages).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <select aria-label="Тема опыта" value={draftFilters.topic ?? ""} onChange={event => setDraftFilters(value => ({ ...value, topic: (event.target.value || undefined) as Filters["topic"] }))}>
+                  <option value="">Все темы</option>{Object.entries(topics).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <input aria-label="Компонент" placeholder="Компонент" value={draftFilters.component ?? ""} maxLength={256} onChange={event => setDraftFilters(value => ({ ...value, component: event.target.value || undefined }))} />
+              </div>
             </form>
             {searchError ? <p role="alert" className="text-danger">Не удалось получить подтверждённый опыт проекта.</p> : results === null
               ? <p role="status" className="text-text-muted">Загрузка опыта…</p> : results.length === 0
               ? <p className="text-text-muted">Нет подходящих записей.</p>
               : <ul className="experience-list">{results.map(record => <li key={record.comment_id}>
-                <div className="experience-meta"><span>{kinds[record.note.kind]}</span><span>{record.stage}{record.next_stage && record.next_stage !== record.stage ? " → " + record.next_stage : ""} · {record.role}</span><time dateTime={record.accepted_at}>{new Date(record.accepted_at).toLocaleDateString("ru-RU")}</time></div>
+                <div className="experience-meta"><span>{topics[record.note.topic]} · {kinds[record.note.kind]}</span><span>{stages[record.stage] ?? record.stage}{record.next_stage && record.next_stage !== record.stage ? " → " + (stages[record.next_stage] ?? record.next_stage) : ""} · {roles[record.role as keyof typeof roles] ?? record.role}</span><time dateTime={record.accepted_at}>{new Date(record.accepted_at).toLocaleDateString("ru-RU")}</time></div>
                 <h3 className="font-medium">{record.note.summary}</h3>
-                <p className="text-text-muted mt-2">{record.note.conditions}</p>
+                <p className="text-text-muted mt-2"><strong>Обоснование:</strong> {record.note.reason}</p>
+                <p className="text-text-muted mt-2"><strong>Применимо:</strong> {record.note.conditions}</p>
                 {record.relevance !== null && <p className="text-xs text-text-muted mt-2">Совпадение по {record.matches.length ? record.matches.map(field => fields[field] ?? field).join(", ") : "содержанию результата"}</p>}
-                <div className="experience-meta mt-3"><span>{record.note.component}</span><a href={record.source_url}>Источник {record.task_key}</a></div>
+                <div className="experience-meta mt-3"><span>{record.note.component}</span><span>{sources[record.source_kind]}</span><a href={record.source_url}>Запись {record.task_key} и источник</a></div>
               </li>)}</ul>}
             {!query && (historyPages.length > 0 || nextCursor) && <div className="flex justify-between gap-2 mt-4">
               <Button variant="outline" disabled={!historyPages.length} onClick={() => setHistoryPages(pages => pages.slice(0, -1))}>Предыдущая</Button>
