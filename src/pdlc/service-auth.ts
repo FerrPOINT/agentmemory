@@ -16,9 +16,13 @@ const serviceIdentity = z.discriminatedUnion("subject_kind", [
 export async function requireService(config: PdlcConfig, req: IncomingMessage, scope: "agentmemory:read" | "agentmemory:write" | "task-tracker:read", subject?: string) {
   const match = /^Bearer ((?:pdlc|sdlc)_pat_[A-Za-z0-9_-]+)$/.exec(req.headers.authorization ?? "");
   if (!match) throw new AdmissionError(401, "Service PAT required");
+  return verifyScopedMachine(config, match[1], scope, subject);
+}
+
+export async function verifyScopedMachine(config: PdlcConfig, token: string, scope: "agentmemory:read" | "agentmemory:write" | "task-tracker:read", subject?: string) {
   const started = Date.now();
   const reply = await readOwnerJson(config.authOrigin, "/auth/tokens/introspect?include_lifetime=true", {
-    headers: { Authorization: "Bearer " + match[1], Accept: "application/json" },
+    headers: { Authorization: "Bearer " + token, Accept: "application/json" },
   });
   const principal = serviceIdentity.safeParse(reply.body);
   if (!principal.success) throw new AdmissionError(403, "Service authority required");
@@ -32,7 +36,7 @@ export async function requireService(config: PdlcConfig, req: IncomingMessage, s
   if (!value.scopes.includes(scope) || (subject !== undefined && value.sub.toLowerCase() !== subject)) {
     throw new AdmissionError(403, "Service authority denied");
   }
-  return { subject: value.sub, token: match[1], kind: value.subject_kind, deadline: Math.min(expires, started + 30_000) };
+  return { subject: value.sub, token, scopes: value.scopes, kind: value.subject_kind, deadline: Math.min(expires, started + 30_000) };
 }
 
 export function requireCurrent(deadline: number) {

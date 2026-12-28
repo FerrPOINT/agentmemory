@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import type { IIIClient } from "iii-sdk";
 import type { StateKV } from "../src/state/kv.js";
-import { registerExperience, rankExperience, type Experience, type ExperienceRequest } from "../src/pdlc/experience.js";
+import { registerExperience, rankExperience, startExperienceSync, type Experience, type ExperienceRequest } from "../src/pdlc/experience.js";
 import type { ExperienceAssignment, ExperienceRole, ExperienceTopic } from "../src/pdlc/experience-contract.js";
 const project = "b830a9de-5c53-4d3c-99b7-b733fa462ac7";
 const taskId = "983dbe28-1003-4f4a-ae06-ee38947e7db8";
@@ -115,5 +115,30 @@ describe("project experience projection", () => {
     const context = { ...assignment("reviewer"), title: "Resume SQL gate accepted proof author transaction", component: null };
     expect(rankExperience([incidental, applicable], { ...request, task: taskId, query: "" }, context).map(row => row.comment_id)).toEqual([a]);
     expect(rankExperience([incidental, applicable], { ...request, query: context.title }).map(row => row.comment_id)).toContain(b);
+  });
+});
+
+
+describe("experience synchronization service identity", () => {
+  it.each(["service", "agent", "write"])("admits only an exact read service credential (%s)", async (kind) => {
+    vi.useFakeTimers();
+    const token = "pdlc_pat_projection-test";
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: URL) => {
+      calls.push(url.pathname);
+      if (url.pathname === "/auth/tokens/introspect") {
+        return Response.json({ sub: project, subject_kind: kind === "agent" ? "agent" : "service",
+          ...(kind === "agent" ? { subject_role: "service_account" } : {}),
+          scopes: kind === "write" ? ["task-tracker:read", "task-tracker:write"] : ["task-tracker:read"],
+          observed_at: new Date().toISOString(), expires_at: null });
+      }
+      return Response.json({ contract_version: 1, tracker_instance_id: "tracker", projects: [], next_cursor: null });
+    }));
+    const config = { experienceToken: token, authOrigin: "http://auth.test", trackerOrigin: "http://tracker.test" } as import("../src/pdlc/config.js").PdlcConfig;
+    const stop = startExperienceSync(config, { trigger: vi.fn() } as unknown as Pick<IIIClient, "trigger">);
+    try {
+      await vi.advanceTimersByTimeAsync(1001);
+      expect(calls).toEqual(kind === "service" ? ["/auth/tokens/introspect", "/api/v1/sdlc/project-directory"] : ["/auth/tokens/introspect"]);
+    } finally { stop(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });
 });

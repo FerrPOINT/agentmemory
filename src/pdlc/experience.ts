@@ -6,6 +6,7 @@ import { withKeyedLock } from "../state/keyed-mutex.js";
 import { getWorkspaceRow, writeWorkspaceRow, listWorkspaceRows } from "../state/workspace-recovery.js";
 import { AdmissionError, readOwnerJson } from "./auth.js";
 import type { PdlcConfig } from "./config.js";
+import { verifyScopedMachine } from "./service-auth.js";
 import { experienceAssignment, experienceFilters, experienceNote, type ExperienceAssignment, type ExperienceRole, type ExperienceTopic } from "./experience-contract.js";
 
 const timestamp = z.iso.datetime();
@@ -263,7 +264,13 @@ export function startExperienceSync(config: PdlcConfig, sdk: Pick<IIIClient, "tr
   let timer: ReturnType<typeof setTimeout> | null = null;
   const scan = async () => {
     let projects: string[];
-    try { projects = (await readProjectDirectory(config, token)).map(project => project.id); }
+    try {
+      const reader = await verifyScopedMachine(config, token, "task-tracker:read");
+      if (reader.kind !== "service" || reader.scopes.length !== 1) {
+        throw new AdmissionError(403, "Experience synchronization requires a read-only service identity");
+      }
+      projects = (await readProjectDirectory(config, token)).map(project => project.id);
+    }
     catch {
       console.warn("[agentmemory] PDLC project directory unavailable; retry scheduled");
       if (!stopped) timer = setTimeout(() => { void scan(); }, 60000);
