@@ -1,12 +1,12 @@
 import { createRoot } from "react-dom/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { pdlcLocales } from "@pdlc/ui/i18n";
 import { PlatformProvider, ThemeProvider } from "@pdlc/ui/lib";
 import {
   Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
-  PlatformHeader, PlatformMark, PlatformServicesProvider, ThemeMenuItems, UserAvatar,
+  PlatformHeader, PlatformMark, PlatformServicesProvider, ProjectPicker, ThemeMenuItems, UserAvatar,
 } from "@pdlc/ui/ui";
 import { z } from "zod";
 import { experienceFilters, experienceNote, experienceRole, experienceTopic } from "./experience-contract.js";
@@ -60,11 +60,12 @@ async function owner(path: string, signal?: AbortSignal): Promise<unknown> {
   return response.json();
 }
 
-function Header({ account }: { account: Account | null }) {
+function Header({ account, context }: { account: Account | null; context: ReactNode }) {
   const form = useRef<HTMLFormElement>(null);
   return <PlatformHeader
     currentServiceKey="agentmemory"
     leading={<a href={basePath + "/"} aria-label="PDLC AgentMemory" className="shrink-0"><PlatformMark size="shell" withName={false} /></a>}
+    context={context}
     actions={<DropdownMenu modal={false}>
       <form ref={form} action={basePath + "/sso/logout"} method="post" hidden />
       <DropdownMenuTrigger asChild>
@@ -161,18 +162,32 @@ function App() {
     return () => { current?.abort(); clearInterval(timer); window.removeEventListener("pageshow", load); document.removeEventListener("visibilitychange", load); };
   }, []);
   return <>
-    <Header account={account} />
+    <Header account={account} context={<div className="flex min-w-0 items-center" data-namespace-picker>
+      <ProjectPicker
+        aria-label="Проект"
+        value={selectedProjectId ?? ""}
+        options={(projects ?? []).map(item => ({ value: item.id, label: item.name, projectKey: item.key }))}
+        placeholder={projects === null && !error ? "Загрузка…" : "Выберите проект"}
+        allowEmpty={false}
+        disabled={!account || !projects?.length}
+        className="max-w-52"
+        onChange={id => {
+          if (id === selectedProjectId) return;
+          setSelected(id);
+          setHistoryTask(undefined);
+          setHistoryPages([]);
+          setResults(null);
+          setSearchError(false);
+        }}
+      />
+    </div>} />
     <main className="pdlc-main">
-      <h1 className="text-2xl font-semibold">AgentMemory</h1>
-      <h2 className="text-lg font-medium mt-6">Доступные проекты</h2>
+      <h1 className="text-2xl font-semibold">Опыт проекта{project ? ` · ${project.name}` : ""}{project && historyTask ? " · задача" : ""}</h1>
       {error ? <p role="alert" className="text-danger mt-3">{error}</p> : projects === null
         ? <p role="status" className="text-text-muted mt-3">Загрузка проектов…</p>
         : projects.length === 0 ? <p className="text-text-muted mt-3">Нет доступных проектов.</p>
-        : <div className="pdlc-layout">
-          <ul className="project-list">{projects.map(item => <li key={item.id}><button type="button" aria-pressed={selectedProjectId === item.id}
-            onClick={() => { setSelected(item.id); setHistoryTask(undefined); setHistoryPages([]); setResults(null); setSearchError(false); }}><span className="project-key">{item.key}</span><span>{item.name}</span></button></li>)}</ul>
-          {project && account && <section className="experience-panel">
-            <h2 className="text-lg font-medium">Опыт проекта · {project.name}{historyTask ? " · задача" : ""}</h2>
+        : !project || !account ? <p className="text-text-muted mt-3">Выберите проект в верхней панели.</p>
+        : <section className="experience-panel">
             <form className="experience-search" onSubmit={event => { event.preventDefault(); setHistoryPages([]); setQuery(searchText.trim()); setFilters(draftFilters); }}>
               <input aria-label="Поиск опыта" placeholder="Решение, ошибка или компонент" value={searchText} onChange={event => setSearchText(event.target.value)} maxLength={512} />
               <Button type="submit">Найти</Button>
@@ -206,7 +221,6 @@ function App() {
               <Button variant="outline" disabled={!nextCursor} onClick={() => { if (nextCursor) setHistoryPages(pages => [...pages, nextCursor]); }}>Следующая</Button>
             </div>}
           </section>}
-        </div>}
     </main>
   </>;
 }
