@@ -18,7 +18,7 @@
     "entire-agentmemory": "bin/entire-agentmemory.mjs"
   },
   "scripts": {
-    "build": "tsdown && node scripts/copy-assets.mjs && node scripts/build-mcp-app.mjs && npm run build:pdlc-viewer",
+    "build": "tsx scripts/build-bundles.ts && node scripts/copy-assets.mjs && node scripts/build-mcp-app.mjs && npm run build:pdlc-viewer",
     "typecheck": "tsc --noEmit --project tsconfig.json",
     "typecheck:hooks": "tsc --noEmit --project tsconfig.hooks.json",
     "dev": "tsx src/index.ts",
