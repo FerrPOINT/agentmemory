@@ -135,7 +135,7 @@
     "zod": "^4.0.0",
     "yaml": "^2.8.1",
     "json5": "^2.2.3",
-    "@pdlc/ui": "https://raw.githubusercontent.com/FerrPOINT/open-design/4f8234901d260e48c39d2141c6d6f42a24d28d94/vendor/pdlc-ui-0.4.0-2bbbf6be4e69.tgz",
+    "@pdlc/ui": "https://raw.githubusercontent.com/FerrPOINT/open-design/4e2cf5a79e4a256ed8530386eb6167d97712df0a/vendor/pdlc-ui-0.4.0-d84fe5020dee.tgz",
     "jose": "6.3.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
