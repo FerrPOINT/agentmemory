@@ -10,6 +10,7 @@ import {
 } from "@pdlc/ui/ui";
 import { z } from "zod";
 import { experienceFilters, experienceNote, experienceRole, experienceTopic } from "./experience-contract.js";
+import { initialProjectId, rememberProject } from "./project-selection.js";
 
 const root = document.getElementById("pdlc-root")!;
 const basePath = root.dataset.basePath!;
@@ -89,7 +90,7 @@ function App() {
   const [projects, setProjects] = useState<Projects | null>(null);
   const [error, setError] = useState<string | null>(null);
   const params = new URLSearchParams(location.search);
-  const [selected, setSelected] = useState<string>(params.get("project") ?? "");
+  const [selected, setSelected] = useState<{ accountId: string; projectId: string | null } | null>(null);
   const [historyTask, setHistoryTask] = useState<string | undefined>(() => {
     const result = z.uuid().safeParse(params.get("task"));
     return result.success ? result.data : undefined;
@@ -99,17 +100,20 @@ function App() {
   const [draftFilters, setDraftFilters] = useState<Filters>({});
   const [filters, setFilters] = useState<Filters>({});
   const [historyPages, setHistoryPages] = useState<HistoryCursor[]>([]);
-  const [nextCursor, setNextCursor] = useState<HistoryCursor | null>(null);
-  const [results, setResults] = useState<Results | null>(null);
+  const [page, setPage] = useState<{ accountId: string; projectId: string; records: Results; nextCursor: HistoryCursor | null } | null>(null);
   const [searchError, setSearchError] = useState(false);
-  const project = projects?.find(item => item.id === selected || (!selected && item.key === params.get("project_key")));
+  const project = account && selected?.accountId === account.id
+    ? projects?.find(item => item.id === selected.projectId)
+    : undefined;
   const selectedProjectId = project?.id;
+  const currentPage = page && page.accountId === account?.id && page.projectId === selectedProjectId ? page : null;
+  const results = currentPage?.records ?? null;
+  const nextCursor = currentPage?.nextCursor ?? null;
   const cursor = historyPages.at(-1);
 
   useEffect(() => {
-    setResults(null);
+    setPage(null);
     setSearchError(false);
-    setNextCursor(null);
     if (!project || !account) return;
     let controller: AbortController | null = null;
     const load = () => {
@@ -123,8 +127,8 @@ function App() {
       }).then(async response => {
         if (!response.ok) throw new Error("Experience unavailable");
         return resultShape.parse(await response.json());
-      }).then(page => { if (!current.signal.aborted) { setResults(page.records); setNextCursor(page.next_cursor); setSearchError(false); } })
-        .catch(() => { if (!current.signal.aborted) { setResults(null); setNextCursor(null); setSearchError(true); } })
+      }).then(page => { if (!current.signal.aborted) { setPage({ accountId: account.id, projectId: project.id, records: page.records, nextCursor: page.next_cursor }); setSearchError(false); } })
+        .catch(() => { if (!current.signal.aborted) { setPage(null); setSearchError(true); } })
         .finally(() => { if (controller === current) controller = null; });
     };
     load();
@@ -142,8 +146,12 @@ function App() {
       void Promise.all([owner("session", signal), owner("projects", signal)])
         .then(([session, list]) => {
           if (request.signal.aborted) return;
-          setAccount(accountShape.parse(session));
-          setProjects(projectShape.parse(list).projects);
+          const nextAccount = accountShape.parse(session);
+          const nextProjects = projectShape.parse(list).projects;
+          const restored = initialProjectId(nextAccount.id, nextProjects, params);
+          setSelected(current => current?.accountId === nextAccount.id ? current : { accountId: nextAccount.id, projectId: restored });
+          setAccount(nextAccount);
+          setProjects(nextProjects);
           setError(null);
         })
         .catch(() => {
@@ -172,11 +180,13 @@ function App() {
         disabled={!account || !projects?.length}
         className="max-w-52"
         onChange={id => {
+          if (!account || !projects?.some(item => item.id === id)) return;
+          rememberProject(account.id, id);
           if (id === selectedProjectId) return;
-          setSelected(id);
+          setSelected({ accountId: account.id, projectId: id });
           setHistoryTask(undefined);
           setHistoryPages([]);
-          setResults(null);
+          setPage(null);
           setSearchError(false);
         }}
       />
