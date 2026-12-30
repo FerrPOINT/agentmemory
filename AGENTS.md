@@ -1,5 +1,9 @@
 # agentmemory — Agent Instructions
 
+## PDLC fork delivery
+
+Use GitHub for source and pull requests. Run project checks, image builds and PDLC artifact publication through [Forge](https://github.com/FerrPOINT/services-base/blob/main/docs/CI_CONVENTION.md) on the exact candidate SHA. Keep upstream package-publication credentials and provenance separate from the PDLC image release.
+
 ## Architecture
 
 agentmemory is a persistent memory system for AI coding agents, built on iii-engine's three primitives (Worker/Function/Trigger). Everything goes through `registerFunction`/`registerTrigger`/`sdk.trigger()` — never bypass iii-engine with standalone SQLite or in-process alternatives.
@@ -108,7 +112,7 @@ Hook scripts in `src/hooks/` are standalone Node.js scripts (no iii-sdk import).
 
 ## Testing
 
-- Before every commit run, in order: `npm run build`, `npm run skills:gen`, `npm run docs:sync`, `npm run skills:check`, `npm test` (7,600+ tests). Commit anything the generators changed. CI runs the same build, skills check, docs check and tests.
+- Before every commit run, in order: `npm run build`, `npm run skills:gen`, `npm run docs:sync`, `npm run skills:check`, `npm test` (7,600+ tests). Commit anything the generators changed. Use the same build, skills check, docs check and tests for the Forge pipeline.
 - Before any npm publish: `npm run release:gate` must pass. It installs the packed tarballs into a clean home and runs capture, recovery, restart, export/import, MCP and status checks against the installed CLI (see CONTRIBUTING.md, Release process)
 - Mock pattern: `vi.mock("iii-sdk")` with mock `sdk.trigger`, `kv.get/set/list`
 - Test files go in `test/` with `.test.ts` extension
