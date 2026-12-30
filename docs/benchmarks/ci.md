@@ -1,10 +1,8 @@
 # Retrieval benchmarks in CI
 
-Open **Actions → Retrieval benchmarks → Summary** for a chart and paired gains and losses. The artifact includes an SVG, per-question scores, source IDs, dataset hashes and the two commit IDs. It expires after 30 days. No model credentials, private memory or self-hosted runners are needed.
+Run the existing benchmark harness in [Forge](https://github.com/FerrPOINT/services-base/blob/main/docs/CI_CONVENTION.md) on the exact candidate or use the local replay commands below. Save the SVG, paired scores, source IDs, dataset hashes and both commit IDs as pipeline evidence.
 
-The [workflow](../../.github/workflows/retrieval-benchmarks.yml) tests a proposed merge when it changes retrieval code, benchmark inputs, dependencies or the workflow itself. Published releases and manual runs always run the full comparison. Use **Actions → Retrieval benchmarks → Run workflow** to check a branch outside those paths.
-
-On pull requests the baseline is the exact base commit. Release and manual comparisons use the highest stable `vX.Y.Z` tag reachable from the checkout’s first parent. This excludes the current release and tags introduced only by a proposed branch. The candidate harness loads both revisions’ source with one dependency installation.
+For PRs, use the exact base commit. For releases, use the highest stable `vX.Y.Z` tag reachable from the checkout’s first parent. Run the full comparison for release qualification or an explicit full check.
 
 ## What the bars mean
 
@@ -21,7 +19,7 @@ HotpotQA uses zero-based distractor validation rows 6000 through 6199 in [this r
 
 ## Pull request checks
 
-The workflow fails if a gold source retrieved by the base disappears from the first five distinct results for any question in these four workloads. A new gain cannot offset a lost source, even on a question where both builds found only partial evidence. Review the affected question IDs in `lostSources` in each workload’s `paired.json`. The job uploads the comparisons even when this check fails.
+The benchmark command fails if a gold source retrieved by the base disappears from the first five distinct results for any question in these four workloads. A new gain cannot offset a lost source, even on a question where both builds found only partial evidence. Review the affected question IDs in `lostSources` in each workload’s `paired.json`. Preserve the comparisons as Forge evidence even when the check fails.
 
 The LongMemEval-S table reports sample sizes and exact two-sided McNemar tests for complete evidence, with Bonferroni correction across scored categories. These scores describe retrieval only. Timing and statistical significance do not decide the check.
 
@@ -51,4 +49,4 @@ node --import tsx scripts/benchmark-ci.ts --base origin/main --out eval/reports/
 node --import tsx scripts/benchmark-ci.ts --full --out eval/reports/release-check
 ```
 
-Inspect `paired.json` under each workload for gains, regressions and misses. Invalid receipts or incomplete runs fail the workflow. The matched passage charts and timing measurements remain available for review.
+Inspect `paired.json` under each workload for gains, regressions and misses. Invalid receipts or incomplete runs fail the benchmark command. The matched passage charts and timing measurements remain available for review.
